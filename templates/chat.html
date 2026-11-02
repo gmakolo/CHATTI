@@ -7,14 +7,17 @@
     <!-- LEFT SIDEBAR -->
     <div class="sidebar">
 
-        <h2>Chats</h2>
+        <div class="inbox-heading"><div><span class="inbox-eyebrow">YOUR SPACE</span><h2>Messages<span class="inbox-count">{{ friends|length }}</span></h2></div><a href="/people" class="inbox-new" aria-label="Find someone to chat with" title="New conversation">＋</a></div>
+        <p class="inbox-intro">Good conversations start here.</p>
+        <label class="inbox-search"><span aria-hidden="true">⌕</span><input type="search" id="inbox-search" placeholder="Find a conversation" aria-label="Find a conversation"></label>
+        <div class="inbox-section-label">DIRECT MESSAGES</div>
 
         {% if friends|length == 0 %}
             <p style="opacity:0.6;">No friends yet</p>
         {% endif %}
 
         {% for f in friends %}
-        <a href="/chat/{{ f.id }}" class="chat-user{% if f.id == friend.id %} active{% endif %}">
+        <a href="/chat/{{ f.id }}" data-conversation-name="{{ f.username|lower }}" class="chat-user{% if f.id == friend.id %} active{% endif %}">
 
             <div class="avatar{% if f.id in online_users %} is-online{% endif %}" data-user-id="{{ f.id }}">
                     {% if can_view_profile_picture(f) %}
@@ -30,11 +33,14 @@
                     <span class="status-dot {{ 'online' if f.id in online_users else 'offline' }}"
                           data-user-id="{{ f.id }}"></span>
                 </div>
+                <small class="inbox-peer-note">{{ 'Available now' if f.id in online_users else 'Open conversation' }}</small>
             </div>
+            <span class="inbox-chevron" aria-hidden="true">›</span>
 
         </a>
         {% endfor %}
 
+        <div class="inbox-footer"><span aria-hidden="true">◌</span><div><strong>A little closer, every day.</strong><small>Your people. Your space.</small></div></div>
     </div>
 
     <!-- RIGHT PANEL -->
@@ -59,8 +65,7 @@
                         {% endif %}
                     </div>
                     </a>
-                    <button type="button" class="chat-theme-toggle" id="chat-theme-toggle"
-                            aria-label="Open chat color settings" aria-expanded="false" title="Chat settings">⚙</button>
+
                 </div>
 
                 <div class="chat-header-info">
@@ -77,6 +82,9 @@
                     <a class="chat-profile-link" href="{{ url_for('profile', user_id=friend.id, from_chat=friend.id) }}">View profile</a>
                     <div class="typing-indicator" id="typing-indicator"></div>
                 </div>
+                <div class="conversation-header-actions"><span class="conversation-tag">DIRECT MESSAGE</span>
+                <button type="button" id="viewing-toggle" aria-controls="viewing-panel" aria-expanded="true">Privacy</button>
+                <button type="button" class="chat-theme-toggle" id="chat-theme-toggle" aria-label="Open chat color settings" aria-expanded="false" title="Chat settings">⚙</button></div>
             </div>
 
             <section class="chat-settings-panel" id="chat-settings-panel" hidden aria-label="Chat color settings">
@@ -100,15 +108,32 @@
                 </div>
             </section>
 
+            <section class="viewing-panel" id="viewing-panel" aria-label="Conversation privacy" aria-live="polite">
+                <div><span class="viewing-eyebrow">CONVERSATION PRIVACY</span><strong id="viewing-label">Disappearing messages</strong>
+                <p id="viewing-description"></p></div>
+                <div class="viewing-controls">
+                    <select id="viewing-mode" aria-label="Disappearing-message timer">
+                        <option value="seen">Delete Immediately After Viewing</option>
+                        <option value="24h">Delete After 24 Hours</option>
+                        <option value="30d">Delete After 30 Days</option>
+                        <option value="off">Delete Off</option>
+                    </select>
+                    <button type="button" id="viewing-save">Save timer</button>
+                    <button type="button" id="viewing-keep">Keep enabled</button>
+                </div>
+            </section>
             <div class="chat-box" id="chat-box">
                 {% for m in messages %}
+                {% if m.message_type == 'system' %}
+                <div class="chat-system-message" data-message-id="{{ m.id }}" role="status">{{ m.content }}</div>
+                {% else %}
                 <div class="bubble {{ 'sent' if m.sender_id == current_user_id else 'received' }}{{ ' edited' if m.edited_at else '' }}{{ ' sticker-bubble' if m.message_type == 'sticker' else '' }}"
-                     data-message-id="{{ m.id }}"
+                     data-message-id="{{ m.id }}" data-viewed="{{ 'true' if m.read_at else 'false' }}" data-view-expiry="{{ 'true' if m.delete_after_seen else 'false' }}" data-expires-at="{{ m.expires_at.isoformat() ~ 'Z' if m.expires_at else '' }}"
                      title="{{ m.timestamp.strftime('%H:%M') if m.timestamp else '' }}">
                     <div class="message-actions">
                         <button type="button" class="message-menu-toggle" aria-label="Message actions" aria-expanded="false">•••</button>
                         <div class="message-action-menu" hidden>
-                            {% if m.sender_id == current_user_id and m.message_type != 'sticker' %}<button type="button" data-message-action="edit">Edit</button>{% endif %}
+                            {% if m.sender_id == current_user_id and m.message_type == 'text' %}<button type="button" data-message-action="edit">Edit</button>{% endif %}
                             <button type="button" data-message-action="copy">Copy</button>
                             <button type="button" data-message-action="forward">Forward</button>
                             <button type="button" data-message-action="delete">Delete</button>
@@ -121,10 +146,11 @@
                     {% elif m.message_type == 'image' %}<span class="bubble-content"><img class="chat-shared-photo" src="{{ m.content }}" alt="Shared photo" loading="lazy"></span>
                     {% elif m.message_type == 'poll' %}{% set poll = poll_map.get(m.content|int) %}<div class="bubble-content chat-poll" data-poll-id="{{ poll.id if poll else '' }}"><strong>{{ poll.question if poll else 'Poll unavailable' }}</strong>{% if poll %}{% for option in poll.options %}<button type="button" data-poll-option="{{ option.id }}">{{ option.label }} <span>{{ option.votes }}</span></button>{% endfor %}<small>{{ poll.total }} vote{{ '' if poll.total == 1 else 's' }}</small>{% endif %}</div>
                     {% else %}<span class="bubble-content">{{ m.content }}</span>{% endif %}
-                    {% if m.sender_id == current_user_id %}{% if m.read_at and not m.read_receipt_hidden %}<span class="message-receipt seen" title="Read" aria-label="Read">✓✓</span>
+                    {% if m.read_at %}<span class="message-receipt seen" title="Read" aria-label="Read">✓✓</span>
                     {% elif m.delivered_at %}<span class="message-receipt delivered" title="Delivered" aria-label="Delivered">✓✓</span>
-                    {% else %}<span class="message-receipt sent" title="Sent" aria-label="Sent">✓</span>{% endif %}{% endif %}
+                    {% else %}<span class="message-receipt sent" title="Sent" aria-label="Sent">✓</span>{% endif %}
                 </div>
+                {% endif %}
                 {% endfor %}
             </div>
 
@@ -190,7 +216,7 @@
                         <small>PNG, JPG, WebP or animated GIF · max 5 MB. Crop photos before saving.</small>
                     </div>
                 </section>
-                <input type="text" id="messageInput" placeholder="Type a message..."
+                <input type="text" id="messageInput" placeholder="Write something thoughtful…"
                        autocomplete="off" maxlength="2000" required {% if pending_message_remaining == 0 %}disabled{% endif %}>
                 <button type="submit" id="sendBtn" {% if pending_message_remaining == 0 %}disabled{% endif %}>Send</button>
             </form>
@@ -223,6 +249,10 @@
 <!-- socket.io and the shared `socket` come from base.html -->
 <script>
 const friendId = {{ friend.id }};
+document.getElementById("inbox-search").addEventListener("input", event => {
+    const query = event.target.value.trim().toLowerCase();
+    document.querySelectorAll("[data-conversation-name]").forEach(item => { item.hidden = !item.dataset.conversationName.includes(query); });
+});
 
 const chatBox = document.getElementById("chat-box");
 const form = document.getElementById("chat-form");
@@ -279,9 +309,14 @@ function applyChatTheme(option) {
     const received = dark ? option.dataset.darkReceived : option.dataset.received;
     const accent = dark ? option.dataset.darkAccent : option.dataset.accent;
     const themeText = dark ? option.dataset.darkText : option.dataset.text;
+    const channels = sent.replace("#", "").match(/.{2}/g).map(value => parseInt(value, 16) / 255);
+    const linear = channels.map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+    const sentText = 1.05 / (luminance + 0.05) >= 4.5 ? "#FFFFFF" : "#211525";
     const colors = {
         "--chat-bg": bg,
         "--chat-sent": sent,
+        "--chat-sent-text": sentText,
         "--chat-received": received,
         "--chat-accent": accent,
         "--chat-text": themeText || "var(--ui-text)"
@@ -289,8 +324,9 @@ function applyChatTheme(option) {
     Object.entries(colors).forEach(([name, value]) => chatThemeContainer.style.setProperty(name, value));
     chatBox.style.setProperty("background-color", bg, "important");
     chatThemeContainer.querySelector(".chat-header").style.setProperty("background-color", bg, "important");
-    chatThemeContainer.querySelector("#sendBtn").style.setProperty("background-color", accent, "important");
-    chatBox.querySelectorAll(".bubble.sent").forEach((bubble) => bubble.style.setProperty("background-color", sent, "important"));
+    chatThemeContainer.querySelector("#sendBtn").style.setProperty("background-color", sent, "important");
+    chatThemeContainer.querySelector("#sendBtn").style.setProperty("color", sentText, "important");
+    chatBox.querySelectorAll(".bubble.sent").forEach((bubble) => { bubble.style.setProperty("background-color", sent, "important"); bubble.style.setProperty("color", sentText, "important"); });
     chatBox.querySelectorAll(".bubble.received").forEach((bubble) => bubble.style.setProperty("background-color", received, "important"));
 }
 
@@ -335,17 +371,146 @@ document.addEventListener("click", (event) => {
     }
 });
 
+// A message is viewed only after it stays visible in a focused tab.
+let viewingState = {{ viewing_setting|tojson }};
+const viewingTimers = new Map();
+const visibleMessages = new Set();
+const expiryTimers = new Map();
+function scheduleExpiry(bubble, date) {
+    clearTimeout(expiryTimers.get(bubble.dataset.messageId));
+    if (!date) return;
+    const delay = Date.parse(date) - Date.now();
+    if (!Number.isFinite(delay)) return;
+    if (delay <= 0) { bubble.remove(); return; }
+    expiryTimers.set(bubble.dataset.messageId, setTimeout(() => scheduleExpiry(bubble, date), Math.min(delay, 2147483647)));
+}
+function acknowledgeVisible(bubble) {
+    const id = Number(bubble.dataset.messageId);
+    clearTimeout(viewingTimers.get(id));
+    if (document.visibilityState !== "visible" || !document.hasFocus() || !visibleMessages.has(bubble) || bubble.dataset.viewed === "true") return;
+    const images = [...bubble.querySelectorAll("img")];
+    if (images.some(img => !img.complete || !img.naturalWidth)) return;
+    viewingTimers.set(id, setTimeout(() => {
+        if (document.visibilityState === "visible" && document.hasFocus() && visibleMessages.has(bubble) && bubble.isConnected) {
+            socket.emit("messages_viewed", {friend_id: friendId, message_ids: [id]});
+        }
+    }, 800));
+}
+const messageObserver = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+        if (entry.isIntersecting && entry.intersectionRect.height >= Math.min(entry.boundingClientRect.height * 0.6, entry.rootBounds.height * 0.6, 120)) { visibleMessages.add(entry.target); acknowledgeVisible(entry.target); }
+        else { visibleMessages.delete(entry.target); clearTimeout(viewingTimers.get(Number(entry.target.dataset.messageId))); }
+    });
+}, {root: chatBox, threshold: [0, 0.01, 0.05, 0.1, 0.2, 0.4, 0.6, 1]});
+function watchMessage(bubble) {
+    if (bubble.classList.contains("received")) {
+        messageObserver.observe(bubble);
+        bubble.querySelectorAll("img").forEach(img => img.addEventListener("load", () => acknowledgeVisible(bubble)));
+    }
+    scheduleExpiry(bubble, bubble.dataset.expiresAt);
+}
+function resumeViewing() { visibleMessages.forEach(acknowledgeVisible); }
+window.addEventListener("focus", resumeViewing);
+document.addEventListener("visibilitychange", resumeViewing);
+let viewingSettingRendered = false;
+function renderViewingSetting(setting) {
+    if (setting.version < viewingState.version || (viewingSettingRendered && setting.version === viewingState.version)) return;
+    viewingSettingRendered = true;
+    viewingState = setting;
+    document.getElementById("viewing-label").textContent = setting.label;
+    const descriptions = {
+        seen: "Messages disappear after recipient viewing; saving removes already viewed messages.",
+        "24h": "Messages disappear 24 hours after their original sending time.",
+        "30d": "Messages disappear 30 days after their original sending time.",
+        off: "Unexpired messages stay until manually deleted."
+    };
+    document.getElementById("viewing-description").textContent = descriptions[setting.mode] + " Save applies to existing messages too. System notices remain.";
+    document.getElementById("viewing-mode").value = setting.mode;
+    document.getElementById("viewing-keep").hidden = !setting.enabled;
+
+}
+function addSystemNotice(notice) {
+    if (!notice || chatBox.querySelector(`[data-message-id="${Number(notice.id)}"]`)) return;
+    const div = document.createElement("div"); div.className = "chat-system-message";
+    div.dataset.messageId = notice.id; div.setAttribute("role", "status"); div.textContent = notice.content;
+    chatBox.appendChild(div); chatBox.scrollTop = chatBox.scrollHeight;
+}
+async function refreshViewingSetting() {
+    try { const response = await fetch(`/chat/${friendId}/viewing`); const data = await response.json(); if (data.ok) renderViewingSetting(data.setting); }
+    catch (_) { showActionFeedback("Could not refresh conversation privacy"); }
+}
+async function changeViewing(action) {
+    const buttons = [...document.querySelectorAll(".viewing-controls button")]; buttons.forEach(b => b.disabled = true);
+    try {
+        const response = await fetch(`/chat/${friendId}/viewing`, {method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({action, version: viewingState.version, mode: action === "keep" ? viewingState.mode : document.getElementById("viewing-mode").value})});
+        const data = await response.json();
+        if (data.setting) renderViewingSetting(data.setting);
+        if (!data.ok) throw new Error(data.error || "Could not save conversation privacy");
+        applyTimerMessages(data);
+        addSystemNotice(data.notice);
+        const confirmations = {
+            seen: "Saved: applied to existing messages. Already viewed messages have been removed.",
+            "24h": "Saved: applied to existing messages using their original sending time. Messages older than 24 hours have been removed.",
+            "30d": "Saved: applied to existing messages using their original sending time. Messages older than 30 days have been removed.",
+            off: "Saved: pending timers stopped for unexpired messages. Expired messages have not been restored."
+        };
+        showActionFeedback(confirmations[data.setting.mode]);
+        document.getElementById("viewing-panel").hidden = true;
+        document.getElementById("viewing-toggle").setAttribute("aria-expanded", "false");
+    } catch (error) { showActionFeedback(error.message); }
+    finally { buttons.forEach(b => b.disabled = false); }
+}
+document.getElementById("viewing-toggle").addEventListener("click", () => {
+    const panel = document.getElementById("viewing-panel");
+    panel.hidden = !panel.hidden;
+    document.getElementById("viewing-toggle").setAttribute("aria-expanded", String(!panel.hidden));
+});
+document.getElementById("viewing-save").addEventListener("click", () => changeViewing("set"));
+document.getElementById("viewing-keep").addEventListener("click", () => changeViewing("keep"));
+function applyTimerMessages(data) {
+    if (data.setting.version < viewingState.version) return;
+    (data.messages || []).forEach(item => {
+        const bubble = chatBox.querySelector(`[data-message-id="${Number(item.id)}"]`);
+        if (!bubble) return;
+        bubble.dataset.viewExpiry = String(item.delete_after_seen);
+        bubble.dataset.expiresAt = item.expires_at || "";
+        scheduleExpiry(bubble, item.expires_at);
+    });
+    (data.expired_ids || []).forEach(id => chatBox.querySelector(`[data-message-id="${Number(id)}"]`)?.remove());
+}
+socket.on("viewing_setting", data => {
+    if (Number(data.friend_id) !== friendId || data.setting.version < viewingState.version) return;
+    renderViewingSetting(data.setting); applyTimerMessages(data); addSystemNotice(data.notice);
+
+});
+socket.on("message_expiration", data => data.messages.forEach(item => {
+    const bubble = chatBox.querySelector(`[data-message-id="${Number(item.id)}"]`);
+    if (bubble) { bubble.dataset.viewExpiry = "true"; bubble.dataset.expiresAt = item.expires_at; scheduleExpiry(bubble, item.expires_at); }
+}));
+renderViewingSetting(viewingState);
+chatBox.querySelectorAll(".bubble").forEach(watchMessage);
+
 // =====================
 // JOIN ROOM
 // =====================
-socket.emit("join", { friend_id: friendId });
+function joinConversation() {
+    socket.emit("join", {friend_id: friendId}, result => {
+        if (result?.ok) resumeViewing();
+    });
+}
+joinConversation();
+socket.on("connect", () => { joinConversation(); refreshViewingSetting(); });
 
 // =====================
 // RECEIVE MESSAGE
 // =====================
 function setReceipt(bubble, status) {
-    bubble.querySelector(".message-receipt")?.remove();
-    if (!bubble.classList.contains("sent")) return;
+    const previous = bubble.querySelector(".message-receipt");
+    const ranks = {sent: 0, delivered: 1, seen: 2};
+    if (previous && ranks[status] < (previous.classList.contains("seen") ? 2 : previous.classList.contains("delivered") ? 1 : 0)) return;
+    previous?.remove();
+    if (status === "seen") bubble.dataset.viewed = "true";
     const receipt = document.createElement("span");
     receipt.className = "message-receipt " + (status === "seen" ? "seen" : status === "delivered" ? "delivered" : "sent");
     if (status === "seen") {
@@ -393,6 +558,7 @@ function addBubble(content, mine, messageId, status = "sent", messageType = "tex
     div.className = "bubble " + (mine ? "sent" : "received");
     if (chatThemeContainer) {
         div.style.setProperty("background-color", mine ? "var(--chat-sent)" : "var(--chat-received)", "important");
+        if (mine) div.style.setProperty("color", "var(--chat-sent-text, #FFFFFF)", "important");
     }
     if (messageType === "sticker") div.classList.add("sticker-bubble");
     div.dataset.messageId = messageId;
@@ -416,7 +582,7 @@ function addBubble(content, mine, messageId, status = "sent", messageType = "tex
     const menu = document.createElement("div");
     menu.className = "message-action-menu";
     menu.hidden = true;
-    if (mine && messageType !== "sticker") {
+    if (mine && messageType === "text") {
         const edit = document.createElement("button");
         edit.type = "button";
         edit.dataset.messageAction = "edit";
@@ -434,10 +600,9 @@ function addBubble(content, mine, messageId, status = "sent", messageType = "tex
     div.appendChild(actions);
     if (messageType === "poll" && poll) div.appendChild(renderPollCard(poll));
     else div.appendChild(text);
-    if (mine) {
-        setReceipt(div, status);
-    }
+    setReceipt(div, status);
     chatBox.appendChild(div);
+    watchMessage(div);
     chatBox.scrollTop = chatBox.scrollHeight;
 }
 
@@ -470,7 +635,9 @@ function addStickerItem(sticker, favorite = false) {
 }
 
 socket.on("receive_message", (data) => {
+    if (chatBox.querySelector(`[data-message-id="${Number(data.id)}"]`)) return;
     addBubble(data.content, data.sender_id === CURRENT_USER_ID, data.id, data.receipt, data.message_type || "text", data.sticker, data.poll);
+    if (data.expires_at) scheduleExpiry(chatBox.querySelector(`[data-message-id="${Number(data.id)}"]`), data.expires_at.endsWith("Z") ? data.expires_at : data.expires_at + "Z");
     if (data.message_type === "sticker" && data.sticker) {
         const item = addStickerItem(data.sticker, false) || stickerGrid.querySelector(`[data-id="${data.sticker.id}"]`);
         if (item) item.dataset.recent = "true";

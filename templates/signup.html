@@ -1,61 +1,95 @@
 {% extends "base.html" %}
-
 {% block content %}
-
-<div class="auth-page">
-
-    <div class="auth-card">
-
-        <h2>Create Account ✨</h2>
-        <p style="opacity:0.7; margin-bottom:15px;">
-            Join CHATTI and start chatting
-        </p>
-
-        <form method="POST">
-
-            <input 
-                type="text" 
-                name="username" 
-                placeholder="Username" 
-                autocomplete="username"
-                minlength="3"
-                maxlength="50"
-                pattern="[A-Za-z0-9]{3,50}"
-                required
-            >
-            <small>Choose a username using letters and numbers.</small>
-            {% if username_suggestions %}<div class="username-suggestions" aria-label="Available username suggestions">Available suggestions: {% for suggestion in username_suggestions %}<button type="button" data-username-suggestion="{{ suggestion }}">{{ suggestion }}</button>{% endfor %}</div>{% endif %}
-
-            <input
-                type="email"
-                name="email"
-                placeholder="Email address"
-                autocomplete="email"
-                maxlength="254"
-                required
-            >
-
-            <div class="password-input-row signup-password-row">
-                <input id="signup-password" type="password" name="password" placeholder="Password"
-                       autocomplete="new-password" required data-password-limit>
-                <label class="show-password"><input type="checkbox" data-password-toggle="signup-password"> Show</label>
+<main class="auth-page signup-page">
+    <section class="auth-card signup-card" aria-labelledby="signup-title">
+        <span class="signup-kicker">A LITTLE CLOSER</span>
+        <h1 id="signup-title">Your people.<br>Your space.</h1>
+        <p class="signup-intro">Create your CHATTI account. Make yourself at home.</p>
+        <form method="POST" id="signup-form" novalidate>
+            <p id="signup-form-error" class="field-error" role="alert" {% if not errors.get('form') %}hidden{% endif %}>{{ errors.get('form', '') }}</p>
+            <div class="signup-field">
+                <label for="signup-username">Username</label>
+                <input id="signup-username" type="text" name="username" value="{{ values.username }}" placeholder="Choose your username" autocomplete="username" minlength="3" maxlength="50" pattern="[A-Za-z0-9]{3,50}" required aria-describedby="username-help username-error" aria-invalid="{{ 'true' if errors.get('username') else 'false' }}">
+                <small id="username-help">3–50 letters and numbers. This is how friends find you.</small>
+                <p id="username-error" class="field-error" aria-live="polite" {% if not errors.get('username') %}hidden{% endif %}>{{ errors.get('username', '') }}</p>
+                <div id="username-suggestions" class="username-suggestions" aria-label="Available username suggestions" {% if not username_suggestions %}hidden{% endif %}>{% if username_suggestions %}Try: {% for suggestion in username_suggestions %}<button type="button" data-username-suggestion="{{ suggestion }}">{{ suggestion }}</button>{% endfor %}{% endif %}</div>
             </div>
-            <small class="password-limit-error" id="password-limit-error" hidden>Password cannot be more than 8 characters.</small>
-            <p class="password-hint">Password must be exactly 6 or 8 letters or numbers, with no spaces or symbols.</p>
-
-            <button type="submit">Sign Up</button>
-
+            <div class="signup-field">
+                <label for="signup-email">Email address</label>
+                <input id="signup-email" type="email" name="email" value="{{ values.email }}" placeholder="you@example.com" autocomplete="email" maxlength="254" required aria-describedby="email-error" aria-invalid="{{ 'true' if errors.get('email') else 'false' }}">
+                <p id="email-error" class="field-error" aria-live="polite" {% if not errors.get('email') %}hidden{% endif %}>{{ errors.get('email', '') }}</p>
+            </div>
+            <div class="signup-field">
+                <label for="signup-password">Password</label>
+                <div class="password-input-row signup-password-row">
+                    <input id="signup-password" type="password" name="password" placeholder="Create a password" autocomplete="new-password" minlength="8" required aria-describedby="password-help password-error" aria-invalid="{{ 'true' if errors.get('password') else 'false' }}">
+                    <label class="show-password"><input type="checkbox" data-password-toggle="signup-password"> Show</label>
+                </div>
+                <small id="password-help">Use 8–128 characters. Spaces, symbols, and passphrases are welcome.</small>
+                <p id="password-error" class="field-error" aria-live="polite" {% if not errors.get('password') %}hidden{% endif %}>{{ errors.get('password', '') }}</p>
+            </div>
+            <button type="submit" id="signup-submit">Create account <span aria-hidden="true">→</span></button>
+            <p class="signup-signin">Already have an account? <a href="/login">Log in</a></p>
         </form>
-
-        <p style="margin-top:15px;">
-            Already have an account? 
-            <a href="/login">Log in</a>
-        </p>
-
-    </div>
-
-</div>
-
+    </section>
+</main>
 {% endblock %}
-
-{% block scripts %}<script>document.querySelectorAll('[data-username-suggestion]').forEach(button => button.addEventListener('click', () => { const input = document.querySelector('input[name="username"]'); input.value = button.dataset.usernameSuggestion; input.focus(); }));</script>{% endblock %}
+{% block scripts %}<script>
+(() => {
+    const form = document.getElementById('signup-form');
+    const fields = Object.fromEntries(['username','email','password'].map(name => [name, form.elements[name]]));
+    const formError = document.getElementById('signup-form-error');
+    const suggestions = document.getElementById('username-suggestions');
+    function showError(name, message) {
+        const error = document.getElementById(`${name}-error`);
+        error.textContent = message || ''; error.hidden = !message;
+        fields[name].setAttribute('aria-invalid', message ? 'true' : 'false');
+    }
+    function validate(name) {
+        const value = fields[name].value;
+        if (name === 'username' && !/^[A-Za-z0-9]{3,50}$/.test(value.trim())) return 'Use 3–50 letters and numbers, without spaces.';
+        if (name === 'email' && (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim()) || value.trim().length > 254)) return 'Enter a valid email address, such as you@example.com.';
+        if (name === 'password') {
+            const length = Array.from(value).length;
+            if (length < 8) return 'Use at least 8 characters for your password.';
+            if (length > 128) return 'Use no more than 128 characters. Your password has not been shortened.';
+        }
+        return '';
+    }
+    Object.keys(fields).forEach(name => {
+        fields[name].addEventListener('blur', () => showError(name, validate(name)));
+        fields[name].addEventListener('input', () => {
+            if (fields[name].getAttribute('aria-invalid') === 'true') showError(name, validate(name));
+            if (name === 'username') suggestions.hidden = true;
+        });
+    });
+    suggestions.addEventListener('click', event => {
+        const button = event.target.closest('[data-username-suggestion]'); if (!button) return;
+        fields.username.value = button.dataset.usernameSuggestion; showError('username', ''); suggestions.hidden = true; fields.username.focus();
+    });
+    form.addEventListener('submit', async event => {
+        event.preventDefault(); formError.hidden = true;
+        let firstInvalid;
+        Object.keys(fields).forEach(name => { const error = validate(name); showError(name, error); if (error && !firstInvalid) firstInvalid = fields[name]; });
+        if (firstInvalid) { firstInvalid.focus(); return; }
+        const button = document.getElementById('signup-submit'); button.disabled = true; button.textContent = 'Creating account…'; form.setAttribute('aria-busy','true');
+        try {
+            const response = await fetch(form.action, {method:'POST', body:new FormData(form), headers:{Accept:'application/json'}});
+            const data = await response.json();
+            if (response.ok && data.ok) { window.location.assign(data.redirect); return; }
+            if (!data.errors) throw new Error('Unexpected response');
+            for (const [name, message] of Object.entries(data.errors)) {
+                if (fields[name]) { showError(name, message); firstInvalid ||= fields[name]; }
+                else { formError.textContent = message; formError.hidden = false; }
+            }
+            suggestions.replaceChildren(); suggestions.hidden = !data.username_suggestions?.length;
+            if (!suggestions.hidden) {
+                suggestions.append('Try: ');
+                data.username_suggestions.forEach(value => { const item = document.createElement('button'); item.type='button'; item.dataset.usernameSuggestion=value; item.textContent=value; suggestions.append(item); });
+            }
+            firstInvalid?.focus();
+        } catch (_) { formError.textContent = 'We could not submit your signup. Your entries are still here. Please try again.'; formError.hidden = false; }
+        finally { button.disabled = false; button.textContent = 'Create account →'; form.removeAttribute('aria-busy'); }
+    });
+})();
+</script>{% endblock %}

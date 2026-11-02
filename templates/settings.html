@@ -35,10 +35,7 @@
                         <input type="checkbox" name="show_last_seen" {% if user.show_last_seen is not false %}checked{% endif %}>
                         <span><strong>Show my last active time</strong><small>Friends can see when you were last online.</small></span>
                     </label>
-                    <label class="retention-option">
-                        <input type="checkbox" name="show_read_receipts" {% if user.show_read_receipts is not false %}checked{% endif %}>
-                        <span><strong>Send read receipts</strong><small>People can see “Seen” when you read their messages.</small></span>
-                    </label>
+<p class="settings-help">Read receipts are shared with both participants when a message is visible in the active chat.</p>
                 </fieldset>
                 <button type="submit" class="settings-save-button">Save status privacy</button>
             </form>
@@ -84,20 +81,9 @@
         </section>
 
         <section class="settings-section">
-            <form method="POST" class="settings-form">
-                <input type="hidden" name="section" value="retention">
-                <fieldset>
-                    <legend>Disappearing messages</legend>
-                    <p class="settings-help">This applies to new messages you send. Timed messages are removed for everyone.</p>
-                    {% set retention = user.message_retention or 'off' %}
-                    <label class="retention-option"><input type="radio" name="message_retention" value="seen" {% if retention == 'seen' %}checked{% endif %}><span><strong>After they’re seen</strong><small>Remove as soon as the recipient opens the chat.</small></span></label>
-                    <label class="retention-option"><input type="radio" name="message_retention" value="12h" {% if retention == '12h' %}checked{% endif %}><span><strong>After 12 hours</strong><small>Counted from when you send the message.</small></span></label>
-                    <label class="retention-option"><input type="radio" name="message_retention" value="24h" {% if retention == '24h' %}checked{% endif %}><span><strong>After 24 hours</strong><small>Counted from when you send the message.</small></span></label>
-                    <label class="retention-option"><input type="radio" name="message_retention" value="30d" {% if retention == '30d' %}checked{% endif %}><span><strong>After 30 days</strong><small>Counted from when you send the message.</small></span></label>
-                    <label class="retention-option"><input type="radio" name="message_retention" value="off" {% if retention == 'off' %}checked{% endif %}><span><strong>Keep until deleted</strong><small>Messages stay in the chat until someone removes them.</small></span></label>
-                </fieldset>
-                <button type="submit" class="settings-save-button">Save message timing</button>
-            </form>
+            <div class="settings-form"><fieldset><legend>Disappearing messages</legend>
+            <p>Each conversation has one shared timer: Immediately After Viewing, 24 Hours, 30 Days, or Off. Both participants can change it in the conversation privacy controls.</p>
+            <a href="/friends">Open your conversations →</a></fieldset></div>
         </section>
 
         <section class="settings-section">
@@ -136,8 +122,8 @@
                 <fieldset>
                     <legend>Change password</legend>
                     <label class="settings-stack-field" for="current-password">Current password<input id="current-password" type="password" name="current_password" required autocomplete="current-password"></label>
-                    <label class="settings-stack-field" for="new-password">New password<input id="new-password" type="password" name="new_password" required minlength="6" maxlength="8" pattern="[A-Za-z0-9]{6}|[A-Za-z0-9]{8}" autocomplete="new-password"><small>Exactly 6 or 8 letters or numbers. No spaces or symbols.</small></label>
-                    <label class="settings-stack-field" for="confirm-password">Confirm new password<input id="confirm-password" type="password" name="confirm_password" required minlength="6" maxlength="8" pattern="[A-Za-z0-9]{6}|[A-Za-z0-9]{8}" autocomplete="new-password"></label>
+                    <label class="settings-stack-field" for="new-password">New password<input id="new-password" type="password" name="new_password" required minlength="8" autocomplete="new-password"><small>Use 8–128 characters. Spaces, symbols, and passphrases are welcome.</small></label>
+                    <label class="settings-stack-field" for="confirm-password">Confirm new password<input id="confirm-password" type="password" name="confirm_password" required minlength="8" autocomplete="new-password"></label>
                 </fieldset>
                 <button type="submit" class="settings-save-button">Update password</button>
             </form>

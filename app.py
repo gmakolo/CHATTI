@@ -19,8 +19,8 @@ from sqlalchemy.exc import IntegrityError
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.security import generate_password_hash, check_password_hash
 
-app = Flask(__name__)
-app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///chatti.db"
+app = Flask(__name__, instance_path=os.environ.get("CHATTI_INSTANCE_PATH"))
+app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("CHATTI_DATABASE_URI", "sqlite:///chatti.db")
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev")
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 app.config["MAIL_SERVER"] = os.environ.get("MAIL_SERVER")
@@ -42,7 +42,7 @@ RESET_TOKEN_MAX_AGE = 60 * 60
 CHAT_THEMES = {
     # Each theme has separate light and dark colors so the global appearance
     # preference does not flatten the user's per-conversation color choice.
-    "forest": {"label": "Violet and Lavender", "bg": "#FAF7FF", "sent": "#7C3AED", "received": "#EDE9FE", "accent": "#7C3AED", "dark_bg": "#211936", "dark_sent": "#7C3AED", "dark_received": "#382751", "dark_accent": "#A78BFA"},
+    "forest": {"label": "Rose & Midnight Plum", "bg": "#FBF5F8", "sent": "#A33F70", "received": "#FFFFFF", "accent": "#A33F70", "dark_bg": "#1E1525", "dark_sent": "#98456F", "dark_received": "#35243C", "dark_accent": "#EEA4C3"},
     "mint": {"label": "Lavender Mist", "bg": "#F6F0FF", "sent": "#6D28D9", "received": "#E9D5FF", "accent": "#7C3AED", "dark_bg": "#211936", "dark_sent": "#8B5CF6", "dark_received": "#382751", "dark_accent": "#A78BFA"},
     "ocean": {"label": "Electric Violet", "bg": "#FFFFFF", "sent": "#7C3AED", "received": "#DDD6FE", "accent": "#6D28D9", "dark_bg": "#0F0B1A", "dark_sent": "#7C3AED", "dark_received": "#2D2143", "dark_accent": "#A78BFA"},
     "sky": {"label": "Soft Lavender", "bg": "#F5F3FF", "sent": "#8B5CF6", "received": "#DDD6FE", "accent": "#7C3AED", "dark_bg": "#211936", "dark_sent": "#8B5CF6", "dark_received": "#3A2C53", "dark_accent": "#A78BFA"},
@@ -206,6 +206,19 @@ class ChatPreference(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     friend_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     theme = db.Column(db.String(20), nullable=True, default="forest")
+
+
+class ConversationSetting(db.Model):
+    """One authoritative row per direct conversation; changes use a version check."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_a_id = db.Column(db.Integer, nullable=False)
+    user_b_id = db.Column(db.Integer, nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=False)
+    seconds = db.Column(db.Integer, nullable=False, default=30)  # Legacy column retained for safe upgrades.
+    mode = db.Column(db.String(10), nullable=True, default="off")
+    version = db.Column(db.Integer, nullable=False, default=0)
+    confirmed_by = db.Column(db.Integer, nullable=True)
+    __table_args__ = (db.UniqueConstraint("user_a_id", "user_b_id", name="uq_conversation_setting_pair"),)
 
 
 class ConversationArchive(db.Model):
@@ -494,6 +507,10 @@ def ensure_schema():
                 text(f'ALTER TABLE "{table}" ADD COLUMN "{column.name}" {col_type}')
             )
             added.append(f"{table}.{column.name}")
+
+    # Additive migration: preserve the existing shared on/off choice.
+    if "conversation_setting" in inspector.get_table_names():
+        db.session.execute(text("UPDATE conversation_setting SET mode = CASE WHEN enabled = 1 THEN 'seen' ELSE 'off' END WHERE mode IS NULL"))
 
     # Older CHATTI databases predate the per-user reaction constraint. Keep
     # the most recently selected reaction for each pair before adding the
@@ -829,7 +846,7 @@ def current_unread_count():
         return 0
     now = utcnow()
     available = (Message.expires_at.is_(None) | (Message.expires_at > now))
-    direct = Message.query.filter_by(receiver_id=uid, read_at=None).filter(available).count()
+    direct = Message.query.filter_by(receiver_id=uid, read_at=None).filter(available, or_(Message.message_type.is_(None), Message.message_type != "system")).count()
     group_memberships = ChatGroupMember.query.filter_by(user_id=uid).all()
     return direct + sum(group_unread_count(uid, row.group_id) for row in group_memberships)
 
@@ -875,7 +892,7 @@ def notify_inbox(recipient_id, payload):
 
 def unread_count_for(user_id, peer_id=None):
     available = Message.expires_at.is_(None) | (Message.expires_at > utcnow())
-    query = Message.query.filter_by(receiver_id=user_id, read_at=None).filter(available)
+    query = Message.query.filter_by(receiver_id=user_id, read_at=None).filter(available, or_(Message.message_type.is_(None), Message.message_type != "system"))
     if peer_id is not None:
         query = query.filter_by(sender_id=peer_id)
     return query.count()
@@ -890,15 +907,124 @@ def emit_unread_count(user_id, peer_id=None):
 
 
 def mark_message_delivery(message, recipient_id, recipient, room_name, now=None):
-    """Mark online messages delivered; mark messages read only in an open chat."""
-    now = now or utcnow()
-    viewing = bool(chat_room_viewers.get(room_name, {}).get(recipient_id))
-    if viewing or online_sessions.get(recipient_id):
-        message.delivered_at = message.delivered_at or now
-    if viewing:
-        message.read_at = message.read_at or now
-        message.read_receipt_hidden = recipient.show_read_receipts is False if recipient else False
-    return viewing
+    # Delivery means a connected client, never proof that content was viewed.
+    if online_sessions.get(recipient_id):
+        message.delivered_at = message.delivered_at or now or utcnow()
+    return False
+
+
+def conversation_setting(uid, fid):
+    a, b = sorted((uid, fid))
+    row = ConversationSetting.query.filter_by(user_a_id=a, user_b_id=b).first()
+    if row is None:
+        row = ConversationSetting(user_a_id=a, user_b_id=b)
+        db.session.add(row)
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            row = ConversationSetting.query.filter_by(user_a_id=a, user_b_id=b).one()
+    return row
+
+
+TIMER_LABELS = {"seen": "Delete Immediately After Viewing", "24h": "Delete After 24 Hours",
+                "30d": "Delete After 30 Days", "off": "Delete Off"}
+
+
+def setting_payload(row):
+    mode = row.mode or ("seen" if row.enabled else "off")
+    return {"mode": mode, "label": TIMER_LABELS[mode], "enabled": mode != "off",
+            "version": row.version, "confirmed_by": row.confirmed_by}
+
+
+def conversation_retention(uid, fid):
+    return setting_payload(conversation_setting(uid, fid))["mode"]
+
+
+def message_available(message):
+    return bool(message and (not message.expires_at or message.expires_at > utcnow()))
+
+
+@app.route("/chat/<int:fid>/viewing", methods=["GET", "POST"])
+def chat_viewing_setting(fid):
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify(ok=False), 401
+    if not (can_message(uid, fid) or can_message(fid, uid)):
+        return jsonify(ok=False), 403
+    row = conversation_setting(uid, fid)
+    if request.method == "GET":
+        return jsonify(ok=True, setting=setting_payload(row))
+    data = request.get_json(silent=True) or {}
+    action = data.get("action", "set")
+    current = setting_payload(row)["mode"]
+    mode = data.get("mode", current if action == "keep" else "seen" if action == "enable" else "off" if action == "disable" else None)
+    if action not in {"set", "enable", "disable", "keep"} or mode not in TIMER_LABELS:
+        return jsonify(ok=False, error="Choose a valid disappearing-message timer"), 400
+    if type(data.get("version")) is not int or data["version"] != row.version:
+        return jsonify(ok=False, error="Timer changed. Review the current setting.", setting=setting_payload(row)), 409
+    if action == "keep" and (current == "off" or mode != current):
+        return jsonify(ok=False, error="Review and save the new timer instead.", setting=setting_payload(row)), 409
+    changed = mode != current
+    confirmed = action == "keep" and row.confirmed_by is None
+    if not changed and not confirmed and action == "keep":
+        return jsonify(ok=True, setting=setting_payload(row))
+    count = ConversationSetting.query.filter_by(id=row.id, version=row.version).update({
+        "mode": mode, "enabled": mode != "off", "version": row.version + 1,
+        "confirmed_by": uid if action == "keep" else None if changed else row.confirmed_by}, synchronize_session=False)
+    if not count:
+        db.session.rollback()
+        db.session.refresh(row)
+        return jsonify(ok=False, error="Timer changed. Try again.", setting=setting_payload(row)), 409
+    now = utcnow()
+    updates = []
+    expired_ids = []
+    if action != "keep":
+        messages = Message.query.filter(
+            ((Message.sender_id == uid) & (Message.receiver_id == fid)) |
+            ((Message.sender_id == fid) & (Message.receiver_id == uid)),
+            or_(Message.message_type.is_(None), Message.message_type != "system")
+        ).all()
+        for message in messages:
+            # Expired content must never be revived by Off or a longer timer.
+            if message.expires_at and message.expires_at <= now:
+                expired_ids.append(message.id)
+                continue
+            deadline = (now if message.read_at else None) if mode == "seen" else message_expiry(mode, message.timestamp or now)
+            after_seen = mode == "seen"
+            if message.expires_at != deadline or bool(message.delete_after_seen) != after_seen:
+                message.expires_at = deadline
+                message.delete_after_seen = after_seen
+                updates.append({"id": message.id, "expires_at": deadline.isoformat() + "Z" if deadline else None,
+                                "delete_after_seen": after_seen})
+            if deadline and deadline <= now:
+                expired_ids.append(message.id)
+    name = db.session.get(User, uid).username
+    descriptions = {
+        "seen": "Messages disappear immediately after the intended recipient views them. Already viewed messages are removed when saved.",
+        "24h": "Messages disappear 24 hours after their original sending time, including existing messages.",
+        "30d": "Messages disappear 30 days after their original sending time, including existing messages.",
+        "off": "Unexpired messages remain until manually deleted. Expired messages are not restored."
+    }
+    if action == "keep":
+        content = f"{name} kept {TIMER_LABELS[mode]} enabled. {descriptions[mode]}"
+    elif changed:
+        content = f"{name} changed the disappearing-message timer to {TIMER_LABELS[mode]}. {descriptions[mode]} Either person can change this setting."
+    elif updates:
+        content = f"{name} applied {TIMER_LABELS[mode]} to existing messages. {descriptions[mode]}"
+    else:
+        content = None
+    notice = Message(sender_id=uid, receiver_id=fid, content=content, message_type="system") if content else None
+    if notice:
+        db.session.add(notice)
+    db.session.commit()
+    db.session.refresh(row)
+    payload = {"setting": setting_payload(row), "notice": {"id": notice.id, "content": content} if notice else None,
+               "messages": updates, "expired_ids": expired_ids}
+    for user_id, peer in ((uid, fid), (fid, uid)):
+        socketio.emit("viewing_setting", dict(payload, friend_id=peer), to=f"user_{user_id}")
+    return jsonify(ok=True, **payload)
+
 
 
 def socket_user():
@@ -964,8 +1090,13 @@ def require_username_setup():
     return None
 
 
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 128
+PASSWORD_REQUIREMENTS = "Use 8–128 characters. Spaces, symbols, and passphrases are welcome."
+
+
 def valid_new_password(value):
-    return value.isascii() and value.isalnum() and len(value) in (6, 8)
+    return PASSWORD_MIN_LENGTH <= len(value) <= PASSWORD_MAX_LENGTH
 
 
 def reset_serializer():
@@ -1447,55 +1578,58 @@ def delete_feed_post(post_id):
 
 @app.route("/signup", methods=["GET", "POST"])
 def signup():
+    values = {"username": "", "email": ""}
+    errors = {}
+    suggestions = []
+    wants_json = request.accept_mimetypes.best == "application/json"
+
+    def failure():
+        if wants_json:
+            return jsonify(ok=False, errors=errors, username_suggestions=suggestions), 422
+        # Never put a password in HTML, URLs, flashes, or the session.
+        return render_template("signup.html", values=values, errors=errors,
+                               username_suggestions=suggestions), 422
+
     if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        email = (request.form.get("email") or "").strip().lower()
+        values = {field: request.form.get(field, "") for field in ("username", "email")}
+        username = values["username"].strip()
+        email = values["email"].strip().lower()
         password = request.form.get("password") or ""
-
-        if not valid_username(username) or not email or not password:
-            flash("Choose a username using 3–50 letters and numbers, and provide your email and password.", "error")
-            return redirect("/signup")
-
-        if len(password) > 8:
-            flash("Password cannot be more than 8 characters.", "error")
-            return redirect("/signup")
-
+        if not valid_username(username):
+            errors["username"] = "Use 3–50 letters and numbers, without spaces."
+        elif username_taken(username):
+            errors["username"] = "That username is taken. Choose another or try a suggestion below."
+            suggestions = username_suggestions(username)
         if not valid_email(email):
-            flash("Enter a valid email address", "error")
-            return redirect("/signup")
-
-        if not valid_new_password(password):
-            flash("Password must be exactly 6 or 8 letters or numbers, with no spaces or symbols", "error")
-            return redirect("/signup")
-
-        if username_taken(username):
-            flash("That username is already taken. Try an available suggestion or choose another.", "error")
-            return render_template("signup.html", username_suggestions=username_suggestions(username))
-
-        if db.session.query(User.id).filter(func.lower(User.email) == email).first():
-            flash("An account already uses that email address", "error")
-            return redirect("/signup")
-
-        db.session.add(User(
-            username=username,
-            email=email,
-            password=generate_password_hash(password),
-            avatar_url=None,   # default
-            bio=""
-        ))
+            errors["email"] = "Enter a valid email address, such as you@example.com."
+        elif db.session.query(User.id).filter(func.lower(User.email) == email).first():
+            errors["email"] = "An account already uses this email address. Log in or use another email."
+        if len(password) < PASSWORD_MIN_LENGTH:
+            errors["password"] = "Use at least 8 characters for your password."
+        elif len(password) > PASSWORD_MAX_LENGTH:
+            errors["password"] = "Use no more than 128 characters. Your password has not been shortened."
+        if errors:
+            return failure()
+        db.session.add(User(username=username, email=email,
+                            password=generate_password_hash(password), avatar_url=None, bio=""))
         try:
             db.session.commit()
         except IntegrityError:
+            # A concurrent signup may claim a name after the availability checks.
             db.session.rollback()
             if username_taken(username):
-                flash("That username is already taken. Choose another one.", "error")
-            else:
-                flash("An account already uses that email address", "error")
-            return redirect("/signup")
+                errors["username"] = "That username was just taken. Choose another."
+                suggestions = username_suggestions(username)
+            if db.session.query(User.id).filter(func.lower(User.email) == email).first():
+                errors["email"] = "An account already uses this email address."
+            if not errors:
+                errors["form"] = "We could not create your account. Please try again."
+            return failure()
         flash("Your account is ready. Log in with your email address.", "success")
-        return redirect("/login")
-
-    return render_template("signup.html")
+        if wants_json:
+            return jsonify(ok=True, redirect=url_for("login")), 201
+        return redirect(url_for("login"))
+    return render_template("signup.html", values=values, errors=errors, username_suggestions=suggestions)
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1505,9 +1639,6 @@ def login():
         password = request.form.get("password") or ""
         if not valid_email(email):
             flash("Enter a valid email address to log in.", "error")
-            return redirect("/login")
-        if len(password) > 8:
-            flash("Password cannot be more than 8 characters.", "error")
             return redirect("/login")
         matches = User.query.filter(func.lower(User.email) == email).limit(2).all()
         if len(matches) > 1:
@@ -1639,7 +1770,7 @@ def reset_password(token):
         password = request.form.get("password") or ""
         confirm_password = request.form.get("confirm_password") or ""
         if not valid_new_password(password):
-            flash("Password must be exactly 6 or 8 letters or numbers, with no spaces or symbols", "error")
+            flash(PASSWORD_REQUIREMENTS, "error")
         elif password != confirm_password:
             flash("The passwords do not match", "error")
         else:
@@ -2544,7 +2675,7 @@ def reply_to_status(status_id):
     sender = db.session.get(User, uid)
     recipient = db.session.get(User, status.user_id)
     room_name = room(uid, status.user_id)
-    retention = sender.message_retention if sender else "off"
+    retention = conversation_retention(uid, status.user_id)
     message = Message(sender_id=uid, receiver_id=status.user_id, content=content,
                       message_type="text", timestamp=now, expires_at=message_expiry(retention, now),
                       delete_after_seen=retention == "seen",
@@ -2560,15 +2691,11 @@ def reply_to_status(status_id):
                "receipt": "seen" if message.read_at and not message.read_receipt_hidden else
                          ("delivered" if message.delivered_at else "sent"),
                "expires_at": message.expires_at.isoformat() if message.expires_at else None}
+    payload["expires_at"] = message.expires_at.isoformat() + "Z" if message.expires_at else None
     socketio.emit("receive_message", payload, room=room_name)
     notify_inbox(status.user_id, {"sender_id": uid, "receiver_id": status.user_id,
                                   "message_id": message.id, "is_unread": message.read_at is None,
                                   "content": content, "message_type": "text"})
-    if recipient_is_viewing and retention == "seen":
-        delete_chat_poll_for_message(message)
-        db.session.delete(message)
-        db.session.commit()
-        socketio.emit("message_deleted", {"id": message.id}, room=room_name)
     return jsonify(ok=True, message="Private reply sent")
 
 
@@ -2777,7 +2904,7 @@ def settings():
         if section == "presence":
             user.show_online_status = request.form.get("show_online_status") == "on"
             user.show_last_seen = request.form.get("show_last_seen") == "on"
-            user.show_read_receipts = request.form.get("show_read_receipts") == "on"
+            user.show_read_receipts = True
             db.session.commit()
             active = user.id in online_user_ids()
             payload = {
@@ -2838,7 +2965,7 @@ def settings():
             if not check_password_hash(user.password, current_password):
                 flash("Your current password is incorrect.", "error")
             elif not valid_new_password(new_password):
-                flash("New passwords must be exactly 6 or 8 letters or numbers, with no spaces or symbols.", "error")
+                flash(PASSWORD_REQUIREMENTS, "error")
             elif new_password != confirm_password:
                 flash("The new passwords do not match.", "error")
             else:
@@ -2859,14 +2986,8 @@ def settings():
                 return redirect("/logged-out")
 
         if section == "retention":
-            retention = request.form.get("message_retention", "off")
-            if retention not in {"seen", "12h", "24h", "30d", "off"}:
-                flash("Choose a valid message retention option", "error")
-            else:
-                user.message_retention = retention
-                db.session.commit()
-                flash("Message retention setting saved. It applies to new messages you send.", "success")
-                return redirect("/settings")
+            flash("Choose the shared disappearing-message timer inside each conversation.", "info")
+            return redirect("/settings")
 
     blocked_rows = UserBlock.query.filter_by(blocker_id=user.id).all()
     blocked_users = [db.session.get(User, row.blocked_id) for row in blocked_rows]
@@ -2916,6 +3037,7 @@ def delete_user_account(user):
     UserBlock.query.filter((UserBlock.blocker_id == uid) | (UserBlock.blocked_id == uid)).delete(synchronize_session=False)
     ChatPreference.query.filter((ChatPreference.user_id == uid) | (ChatPreference.friend_id == uid)).delete(synchronize_session=False)
     ConversationArchive.query.filter((ConversationArchive.user_id == uid) | (ConversationArchive.peer_id == uid)).delete(synchronize_session=False)
+    ConversationSetting.query.filter((ConversationSetting.user_a_id == uid) | (ConversationSetting.user_b_id == uid)).delete(synchronize_session=False)
     StatusPollVote.query.filter(
         (StatusPollVote.user_id == uid) |
         (StatusPollVote.poll_id.in_(status_poll_ids) if status_poll_ids else False)
@@ -3041,8 +3163,7 @@ def chat(fid):
         conversation_filter, Message.expires_at.isnot(None), Message.expires_at <= utcnow()
     ).all()
     for message in expired:
-        delete_chat_poll_for_message(message)
-        db.session.delete(message)
+        remove_expired_message(message)
     if expired:
         db.session.commit()
     messages = Message.query.filter(conversation_filter).order_by(Message.id).all()
@@ -3085,6 +3206,7 @@ def chat(fid):
         pending_message_remaining=pending_remaining,
         chat_blocked=chat_blocked, blocked_by_me=blocked_by_me,
         poll_map=poll_map,
+        viewing_setting=setting_payload(conversation_setting(uid, fid)),
     )
 
 
@@ -3297,12 +3419,13 @@ def send_chat_photo(fid):
     recipient = db.session.get(User, fid)
     room_name = room(uid, fid)
     viewing = bool(chat_room_viewers.get(room_name, {}).get(fid))
-    retention = db.session.get(User, uid).message_retention or "off"
+    retention = conversation_retention(uid, fid)
     message = Message(sender_id=uid, receiver_id=fid, content="", message_type="image", timestamp=now,
                       delivered_at=now if viewing or online_sessions.get(fid) else None,
-                      read_at=now if viewing else None,
+                      read_at=None,
+                      delete_after_seen=retention == "seen",
                       expires_at=message_expiry(retention, now),
-                      read_receipt_hidden=bool(viewing and recipient and recipient.show_read_receipts is False))
+                      read_receipt_hidden=False)
     db.session.add(message)
     db.session.flush()
     filename = f"{message.id}.{signatures[mime][0]}"
@@ -3314,6 +3437,7 @@ def send_chat_photo(fid):
     payload = {"id": message.id, "content": message.content, "message_type": "image", "sender_id": uid,
                "receiver_id": fid, "timestamp": now.isoformat() + "Z",
                "receipt": "seen" if message.read_at and not message.read_receipt_hidden else ("delivered" if message.delivered_at else "sent")}
+    payload["expires_at"] = message.expires_at.isoformat() + "Z" if message.expires_at else None
     socketio.emit("receive_message", payload, to=room_name)
     socketio.emit("inbox_message", payload, to=f"user_{fid}")
     emit_unread_count(uid, fid)
@@ -3327,13 +3451,15 @@ def serve_chat_media(message_id):
         abort(401)
     message = db.session.get(Message, message_id)
     uid = session["user_id"]
-    if not message or message.message_type != "image" or uid not in {message.sender_id, message.receiver_id}:
+    if not message_available(message) or message.message_type != "image" or uid not in {message.sender_id, message.receiver_id}:
         abort(404)
     filename = next((f"{message.id}.{ext}" for ext in ("png", "jpg", "gif", "webp")
                      if os.path.isfile(os.path.join(app.instance_path, "uploads", "chats", f"{message.id}.{ext}"))), None)
     if filename is None:
         abort(404)
-    return send_from_directory(os.path.join(app.instance_path, "uploads", "chats"), filename)
+    response = send_from_directory(os.path.join(app.instance_path, "uploads", "chats"), filename, max_age=0)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 def chat_poll_payload(poll_id, viewer_id):
@@ -3341,7 +3467,7 @@ def chat_poll_payload(poll_id, viewer_id):
     if not poll:
         return None
     message = db.session.get(Message, poll.message_id)
-    if not message or viewer_id not in {message.sender_id, message.receiver_id}:
+    if not message_available(message) or viewer_id not in {message.sender_id, message.receiver_id}:
         return None
     options = ChatPollOption.query.filter_by(poll_id=poll.id).order_by(ChatPollOption.id).all()
     votes = ChatPollVote.query.filter_by(poll_id=poll.id).all()
@@ -3368,15 +3494,16 @@ def create_chat_poll(fid):
     if not reserved:
         return jsonify(ok=False, error="This chat cannot accept another message yet"), 403
     now = utcnow()
-    retention = db.session.get(User, uid).message_retention or "off"
+    retention = conversation_retention(uid, fid)
     recipient = db.session.get(User, fid)
     room_name = room(uid, fid)
     viewing = bool(chat_room_viewers.get(room_name, {}).get(fid))
     message = Message(sender_id=uid, receiver_id=fid, content="", message_type="poll", timestamp=now,
                       delivered_at=now if viewing or online_sessions.get(fid) else None,
-                      read_at=now if viewing else None,
+                      read_at=None,
+                      delete_after_seen=retention == "seen",
                       expires_at=message_expiry(retention, now),
-                      read_receipt_hidden=bool(viewing and recipient and recipient.show_read_receipts is False))
+                      read_receipt_hidden=False)
     db.session.add(message)
     db.session.flush()
     poll = ChatPoll(message_id=message.id, question=question)
@@ -3389,6 +3516,7 @@ def create_chat_poll(fid):
     payload = {"id": message.id, "sender_id": uid, "receiver_id": fid, "content": message.content,
                "message_type": "poll", "poll": chat_poll_payload(poll.id, uid),
                "receipt": "seen" if message.read_at and not message.read_receipt_hidden else ("delivered" if message.delivered_at else "sent")}
+    payload["expires_at"] = message.expires_at.isoformat() + "Z" if message.expires_at else None
     socketio.emit("receive_message", payload, to=room(uid, fid))
     socketio.emit("inbox_message", payload, to=f"user_{fid}")
     emit_unread_count(uid, fid)
@@ -3403,7 +3531,7 @@ def vote_chat_poll(poll_id):
     uid = session["user_id"]
     poll = db.session.get(ChatPoll, poll_id)
     message = db.session.get(Message, poll.message_id) if poll else None
-    if not poll or not message or uid not in {message.sender_id, message.receiver_id}:
+    if not poll or not message_available(message) or uid not in {message.sender_id, message.receiver_id}:
         abort(404)
     data = request.get_json(silent=True) or {}
     option = db.session.get(ChatPollOption, data.get("option_id"))
@@ -3420,9 +3548,26 @@ def vote_chat_poll(poll_id):
     return jsonify(ok=True, poll=payload)
 
 
+def remove_expired_message(message):
+    deleted = Message.query.filter(Message.id == message.id, Message.expires_at.isnot(None),
+        Message.expires_at <= utcnow()).delete(synchronize_session=False)
+    if not deleted:
+        return
+    delete_chat_poll_for_message(message)
+    if message.message_type == "image":
+        for ext in ("png", "jpg", "gif", "webp"):
+            try:
+                os.remove(os.path.join(app.instance_path, "uploads", "chats", f"{message.id}.{ext}"))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                app.logger.warning("Could not remove expired private photo %s", message.id)
+    db.session.expunge(message)
+
+
 def expire_messages_loop():
     while True:
-        socketio.sleep(30)
+        socketio.sleep(1)
         with app.app_context():
             expired = Message.query.filter(
                 Message.expires_at.isnot(None), Message.expires_at <= utcnow()
@@ -3433,8 +3578,7 @@ def expire_messages_loop():
                     {"id": message.id},
                     to=room(message.sender_id, message.receiver_id),
                 )
-                delete_chat_poll_for_message(message)
-                db.session.delete(message)
+                remove_expired_message(message)
             if expired:
                 db.session.commit()
             db.session.remove()
@@ -3456,6 +3600,13 @@ def on_connect():
         sessions = online_sessions.setdefault(uid, set())
         was_offline = not sessions
         sessions.add(request.sid)
+        pending = Message.query.filter_by(receiver_id=uid, delivered_at=None).filter(or_(Message.message_type.is_(None), Message.message_type != "system")).all()
+        for message in pending:
+            message.delivered_at = utcnow()
+        db.session.commit()
+        for sender_id in {m.sender_id for m in pending}:
+            socketio.emit("receipt_update", {"message_ids": [m.id for m in pending if m.sender_id == sender_id],
+                          "status": "delivered"}, to=room(uid, sender_id))
         if was_offline:
             user = db.session.get(User, uid)
             if user and user.show_online_status is not False:
@@ -3508,41 +3659,53 @@ def on_join(data):
     viewers = chat_room_viewers.setdefault(room_name, {})
     viewers.setdefault(uid, set()).add(request.sid)
 
-    unread = Message.query.filter_by(
-        sender_id=fid, receiver_id=uid, read_at=None
-    ).filter(Message.expires_at.is_(None) | (Message.expires_at > utcnow())).all()
-    if unread:
-        now = utcnow()
-        reader = db.session.get(User, uid)
-        delivered_message_ids = []
-        seen_message_ids = []
-        read_message_ids = []
-        for message in unread:
-            if message.delete_after_seen:
-                delivered_message_ids.append(message.id)
-                seen_message_ids.append(message.id)
-                delete_chat_poll_for_message(message)
-                db.session.delete(message)
-            else:
-                message.delivered_at = message.delivered_at or now
-                delivered_message_ids.append(message.id)
-                message.read_at = now
-                message.read_receipt_hidden = reader.show_read_receipts is False if reader else False
-                if not message.read_receipt_hidden:
-                    read_message_ids.append(message.id)
-        db.session.commit()
-        if delivered_message_ids:
-            emit("receipt_update", {
-                "message_ids": delivered_message_ids,
-                "status": "delivered",
-            }, room=room_name)
-        if read_message_ids:
-            emit("receipt_update", {
-                "message_ids": read_message_ids,
-                "status": "seen",
-            }, room=room_name)
-        if seen_message_ids:
-            emit("message_deleted", {"ids": seen_message_ids}, room=room_name)
+    messages = Message.query.filter(
+        ((Message.sender_id == uid) & (Message.receiver_id == fid)) |
+        ((Message.sender_id == fid) & (Message.receiver_id == uid)),
+        or_(Message.message_type.is_(None), Message.message_type != "system"),
+        Message.expires_at.is_(None) | (Message.expires_at > utcnow())
+    ).all()
+    for message in messages:
+        if message.receiver_id == uid:
+            message.delivered_at = message.delivered_at or utcnow()
+    db.session.commit()
+    for status in ("sent", "delivered", "seen"):
+        ids = [m.id for m in messages if
+               ("seen" if m.read_at else "delivered" if m.delivered_at else "sent") == status]
+        if ids:
+            emit("receipt_update", {"message_ids": ids, "status": status}, room=room_name)
+    emit("viewing_setting", {"friend_id": fid, "setting": setting_payload(conversation_setting(uid, fid))})
+    emit_unread_count(uid, fid)
+    return {"ok": True}
+
+
+@socketio.on("messages_viewed")
+def on_messages_viewed(data):
+    uid = socket_user()
+    fid = peer_id(data)
+    if uid is None or fid is None or request.sid not in chat_room_viewers.get(room(uid, fid), {}).get(uid, set()):
+        return
+    ids = data.get("message_ids")
+    if not isinstance(ids, list) or len(ids) > 200 or any(type(i) is not int for i in ids):
+        return
+    now = utcnow()
+    messages = Message.query.filter(Message.id.in_(ids), Message.sender_id == fid,
+        Message.receiver_id == uid, Message.read_at.is_(None), or_(Message.message_type.is_(None), Message.message_type != "system"),
+        Message.expires_at.is_(None) | (Message.expires_at > now)).all()
+    for message in messages:
+        message.delivered_at = message.delivered_at or now
+        message.read_at = now
+        message.read_receipt_hidden = False
+        if message.delete_after_seen:
+            message.expires_at = now
+    db.session.commit()
+    if messages:
+        emit("receipt_update", {"message_ids": [m.id for m in messages], "status": "seen"}, room=room(uid, fid))
+        emit("message_expiration", {"messages": [{"id": m.id, "expires_at": m.expires_at.isoformat() + "Z"}
+              for m in messages if m.delete_after_seen and m.expires_at]}, room=room(uid, fid))
+        immediate_ids = [m.id for m in messages if m.delete_after_seen]
+        if immediate_ids:
+            emit("message_deleted", {"ids": immediate_ids}, room=room(uid, fid))
     emit_unread_count(uid, fid)
 
 
@@ -3563,7 +3726,7 @@ def handle_send_message(data):
 
     # sender_id comes from the session, so a client cannot impersonate.
     sender = db.session.get(User, uid)
-    retention = sender.message_retention if sender else "off"
+    retention = conversation_retention(uid, fid)
     now = utcnow()
     recipient_is_viewing = bool(
         chat_room_viewers.get(room(uid, fid), {}).get(fid)
@@ -3577,7 +3740,7 @@ def handle_send_message(data):
         timestamp=now,
         expires_at=message_expiry(retention, now),
         delete_after_seen=retention == "seen",
-        read_receipt_hidden=bool(recipient_is_viewing and recipient and recipient.show_read_receipts is False),
+        read_receipt_hidden=False,
     )
     mark_message_delivery(msg, fid, recipient, room(uid, fid), now)
 
@@ -3600,11 +3763,6 @@ def handle_send_message(data):
     notify_inbox(fid, {"sender_id": uid, "receiver_id": fid, "message_id": msg.id,
                        "is_unread": msg.read_at is None, "content": msg.content,
                        "message_type": msg.message_type or "text"})
-    if recipient_is_viewing and retention == "seen":
-        delete_chat_poll_for_message(msg)
-        db.session.delete(msg)
-        db.session.commit()
-        emit("message_deleted", {"id": msg.id}, room=room(uid, fid))
 
 
 @socketio.on("send_sticker")
@@ -3632,14 +3790,14 @@ def handle_send_sticker(data):
     now = utcnow()
     sender = db.session.get(User, uid)
     recipient = db.session.get(User, fid)
-    retention = sender.message_retention if sender else "off"
+    retention = conversation_retention(uid, fid)
     room_name = room(uid, fid)
     recipient_is_viewing = bool(chat_room_viewers.get(room_name, {}).get(fid))
     message = Message(sender_id=uid, receiver_id=fid, content=str(sticker.id),
                       message_type="sticker", timestamp=now,
                       expires_at=message_expiry(retention, now),
                       delete_after_seen=retention == "seen",
-                      read_receipt_hidden=bool(recipient_is_viewing and recipient and recipient.show_read_receipts is False))
+                      read_receipt_hidden=False)
     mark_message_delivery(message, fid, recipient, room_name, now)
     preference = UserSticker.query.filter_by(user_id=uid, sticker_id=sticker_id).first()
     if preference is None:
@@ -3664,15 +3822,11 @@ def handle_send_sticker(data):
                "sticker": {"id": sticker.id, "name": sticker.name, "keywords": sticker.keywords,
                            "value": sticker.value, "type": sticker.sticker_type,
                            "pack": sticker.pack, "owner_id": sticker.owner_id}}
+    payload["expires_at"] = message.expires_at.isoformat() + "Z" if message.expires_at else None
     emit("receive_message", payload, room=room_name)
     notify_inbox(fid, {"sender_id": uid, "receiver_id": fid, "message_id": message.id,
                        "is_unread": message.read_at is None, "content": sticker.name,
                        "message_type": "sticker"})
-    if recipient_is_viewing and retention == "seen":
-        delete_chat_poll_for_message(message)
-        db.session.delete(message)
-        db.session.commit()
-        emit("message_deleted", {"id": message.id}, room=room_name)
 
 
 @socketio.on("edit_message")
@@ -3689,7 +3843,7 @@ def handle_edit_message(data):
         id=message_id, sender_id=uid, receiver_id=fid
     ).first()
     content = (data.get("content") or "").strip()
-    if msg is None or msg.message_type == "sticker" or not content:
+    if not message_available(msg) or msg.message_type not in {None, "text"} or not content:
         return
 
     content = content[:MAX_MESSAGE_LEN]
@@ -3719,7 +3873,7 @@ def handle_delete_message(data):
         ((Message.sender_id == uid) & (Message.receiver_id == fid)) |
         ((Message.sender_id == fid) & (Message.receiver_id == uid))
     ).first()
-    if msg is None:
+    if msg is None or msg.message_type == "system":
         return {"ok": False}
 
     delete_chat_poll_for_message(msg)
@@ -3746,7 +3900,7 @@ def handle_forward_message(data):
         ((Message.sender_id == uid) & (Message.receiver_id == source_friend_id)) |
         ((Message.sender_id == source_friend_id) & (Message.receiver_id == uid))
     ).first()
-    if source is None:
+    if not message_available(source) or source.message_type not in {"text", "image", "sticker"}:
         return {"ok": False}
 
     slot_reserved, remaining = reserve_pending_message_slot(uid, target_id)
@@ -3760,7 +3914,7 @@ def handle_forward_message(data):
     target_is_viewing = bool(chat_room_viewers.get(target_room, {}).get(target_id))
     sender = db.session.get(User, uid)
     recipient = db.session.get(User, target_id)
-    retention = sender.message_retention if sender else "off"
+    retention = conversation_retention(uid, target_id)
     now = utcnow()
     forwarded_sticker = db.session.get(Sticker, int(source.content)) if source.message_type == "sticker" and source.content.isdigit() else None
     if source.message_type == "sticker" and (not forwarded_sticker or forwarded_sticker.is_active is False):
@@ -3773,7 +3927,7 @@ def handle_forward_message(data):
         timestamp=now,
         expires_at=message_expiry(retention, now),
         delete_after_seen=retention == "seen",
-        read_receipt_hidden=bool(target_is_viewing and recipient and recipient.show_read_receipts is False),
+        read_receipt_hidden=False,
     )
     mark_message_delivery(forwarded, target_id, recipient, target_room, now)
     if forwarded_sticker:
@@ -3787,6 +3941,16 @@ def handle_forward_message(data):
         ).first():
             db.session.add(StickerShare(sticker_id=forwarded_sticker.id, user_id=target_id))
     db.session.add(forwarded)
+    db.session.flush()
+    if source.message_type == "image":
+        directory = os.path.join(app.instance_path, "uploads", "chats")
+        original = next((os.path.join(directory, f"{source.id}.{ext}") for ext in ("png", "jpg", "gif", "webp")
+                         if os.path.isfile(os.path.join(directory, f"{source.id}.{ext}"))), None)
+        if not original:
+            db.session.rollback()
+            return {"ok": False}
+        shutil.copyfile(original, os.path.join(directory, f"{forwarded.id}{os.path.splitext(original)[1]}"))
+        forwarded.content = f"/chat/media/{forwarded.id}"
     db.session.commit()
     record_friend_streak_message(uid, target_id, now)
     if remaining is not None:
@@ -3798,6 +3962,7 @@ def handle_forward_message(data):
         "sender_id": uid,
         "receiver_id": target_id,
         "time": forwarded.timestamp.strftime("%H:%M"),
+        "message_type": forwarded.message_type,
         "receipt": "seen" if forwarded.read_at and not forwarded.read_receipt_hidden else ("delivered" if forwarded.delivered_at else "sent"),
         "expires_at": forwarded.expires_at.isoformat() if forwarded.expires_at else None,
     }
@@ -3810,12 +3975,6 @@ def handle_forward_message(data):
     notify_inbox(target_id, {"sender_id": uid, "receiver_id": target_id, "message_id": forwarded.id,
                              "is_unread": forwarded.read_at is None, "content": forwarded.content,
                              "message_type": forwarded.message_type or "text"})
-    if target_is_viewing and retention == "seen":
-        forwarded_id = forwarded.id
-        delete_chat_poll_for_message(forwarded)
-        db.session.delete(forwarded)
-        db.session.commit()
-        emit("message_deleted", {"id": forwarded_id}, room=target_room)
     return {"ok": True}
 
 

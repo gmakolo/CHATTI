@@ -2,9 +2,10 @@
 {% block content %}
 <main class="feed-page chats-page">
     <header class="chats-page-heading">
-        <div><span class="home-section-kicker">YOUR CONVERSATIONS</span><h1>Chats</h1><p>Pick up where you left off with your people.</p></div>
+        <div><span class="home-section-kicker">A LITTLE CLOSER</span><h1>Your inbox<span class="inbox-title-dot">.</span></h1><p>Pick up where you left off with your people.</p></div>
         <label class="home-chat-search"><span aria-hidden="true">⌕</span><input id="chats-search" type="search" placeholder="Search chats or messages" autocomplete="off" aria-label="Search chats or messages"></label>
     </header>
+    <div class="chats-workspace-bar"><span>{{ conversations|length }} conversation{{ '' if conversations|length == 1 else 's' }} · Your people, in one place</span><a href="/people">＋ New conversation</a></div>
     <section class="home-chat-section" aria-label="Your conversations">
         <div class="home-chat-filters" role="tablist" aria-label="Filter conversations">
             <button type="button" role="tab" data-chat-filter="all" aria-selected="true">All Chats</button>
