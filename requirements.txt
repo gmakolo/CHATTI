@@ -12,3 +12,4 @@ Flask-SQLAlchemy==3.1.1
 # what actually serves the WebSocket transport on the Werkzeug dev server -- without
 # it Socket.IO silently falls back to HTTP long-polling instead of real WebSockets.
 simple-websocket==1.1.0
+gunicorn
