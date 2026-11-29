@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="opportunities-page opportunity-narrow">
+  <a class="opportunity-back" href="{{ url_for('opportunities.index') }}">← Back to opportunities</a>
+  <header class="opportunities-hero"><div><span class="opportunity-eyebrow">GROW THE CHATTI COMMUNITY</span><h1>Post an opportunity</h1><p>Listings are community-submitted and are not independently verified by CHATTI.</p></div></header>
+  <form class="opportunity-form" method="post" enctype="multipart/form-data">
+    <label>Category<select name="kind" required><option value="job">Job</option><option value="project">Project / portfolio</option><option value="investment">Investment opportunity</option><option value="freelance">Freelance / collaboration</option></select></label>
+    <div class="opportunity-form-row"><label>Title<input name="title" maxlength="180" required placeholder="e.g. Frontend developer, Community garden app"></label><label>Company or organisation<input name="organization" maxlength="180" placeholder="Optional"></label></div>
+    <label>Description<textarea name="description" maxlength="12000" rows="6" required placeholder="Describe the opportunity clearly"></textarea></label>
+    <div class="opportunity-form-row"><label>Skills <small>Comma-separated</small><input name="skills" maxlength="2000"></label><label>Location<input name="location" maxlength="160" placeholder="City, country, or remote"></label></div>
+    <div class="opportunity-form-row"><label>Employment type<select name="employment_type"><option value="">Not applicable</option>{% for kind in employment_types %}<option>{{ kind }}</option>{% endfor %}</select></label><label>Salary range <small>Optional</small><input name="salary_range" maxlength="120" placeholder="e.g. ₦300k–₦450k/month"></label></div>
+    <div class="opportunity-form-row"><label>Application deadline<input type="date" name="deadline"></label><label>Application instructions / link<input name="application_instructions" maxlength="1000" placeholder="Optional; users can also apply with a CV"></label></div>
+    <div class="opportunity-form-row"><label>Category / project type<input name="category" maxlength="100" placeholder="Design, health, education…"></label><label>Industry<input name="industry" maxlength="100" placeholder="Technology, agriculture…"></label></div>
+    <details class="opportunity-extra"><summary>Project, investment and collaboration details</summary>
+      <label>Problem being solved<textarea name="problem" maxlength="6000" rows="3"></textarea></label><label>Proposed solution<textarea name="solution" maxlength="6000" rows="3"></textarea></label>
+      <div class="opportunity-form-row"><label>Technologies<input name="technologies" maxlength="1000" placeholder="Python, Figma…"></label><label>Collaboration type<input name="collaboration_type" maxlength="100" placeholder="Looking for collaborators, clients…"></label></div>
+      <div class="opportunity-form-row"><label>GitHub URL<input type="url" name="github_url" maxlength="500"></label><label>Live project URL<input type="url" name="live_url" maxlength="500"></label></div>
+      <div class="opportunity-form-row"><label>Development stage<input name="development_stage" maxlength="60" placeholder="Idea, prototype, launched…"></label><label>Funding sought<input name="funding_amount" maxlength="120" placeholder="Optional amount and currency"></label></div>
+      <label>Founder information<textarea name="founder_info" maxlength="1000" rows="3" placeholder="Introduce the founder or team without posting private contact details"></textarea></label>
+      <label>Business model<textarea name="business_model" maxlength="4000" rows="3"></textarea></label><label>Intended use of funds<textarea name="use_of_funds" maxlength="4000" rows="3"></textarea></label>
+      <label>Pitch deck <small>Investment listings only. PDF up to 12 MB; visible to the founder and users who express interest.</small><input type="file" name="pitch_file" accept="application/pdf,.pdf"></label>
+      <label>Project images <small>Project listings only. Up to 5 JPG, PNG, or WebP images, 5 MB each.</small><input type="file" name="project_images" accept="image/jpeg,image/png,image/webp" multiple></label>
+    </details>
+    <p class="opportunity-privacy-note">Do not include private email addresses or sensitive personal information in a public listing. CHATTI does not verify organisations, business claims, funding, or investment returns.</p>
+    <button class="opportunity-button" type="submit">Publish listing</button>
+  </form>
+</main>
+{% endblock %}

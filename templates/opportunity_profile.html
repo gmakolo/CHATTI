@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="opportunities-page opportunity-narrow">
+  <a class="opportunity-back" href="{{ url_for('opportunities.index', type='candidates') }}">← Back to talent</a>
+  <header class="opportunities-hero"><div><span class="opportunity-eyebrow">YOUR CAREER PROFILE</span><h1>CV & professional profile</h1><p>Share your experience and control who can discover or download your CV.</p></div></header>
+  <form class="opportunity-form" method="post" enctype="multipart/form-data">
+    <label>Professional title<input name="title" maxlength="140" value="{{ profile.title or '' }}" placeholder="Product designer, Data analyst…"></label>
+    <label>Skills <small>Separate skills with commas.</small><input name="skills" maxlength="2000" value="{{ profile.skills or '' }}" placeholder="Python, UX research, project management"></label>
+    <label>What opportunities are you looking for?<textarea name="opportunity_interest" maxlength="500" rows="3">{{ profile.opportunity_interest or '' }}</textarea></label>
+    <label>Education<textarea name="education" maxlength="6000" rows="4" placeholder="Schools, qualifications, and dates">{{ profile.education or '' }}</textarea></label>
+    <label>Work experience<textarea name="experience" maxlength="8000" rows="6" placeholder="Roles, achievements, and dates">{{ profile.experience or '' }}</textarea></label>
+    <div class="opportunity-form-row"><label>Portfolio link<input type="url" name="portfolio_url" maxlength="500" value="{{ profile.portfolio_url or '' }}" placeholder="https://…"></label><label>GitHub link<input type="url" name="github_url" maxlength="500" value="{{ profile.github_url or '' }}" placeholder="https://github.com/…"></label></div>
+    <label>CV file <small>PDF or DOCX, up to 8 MB. {% if profile.cv_original_name %}Current file: {{ profile.cv_original_name }}{% endif %}</small><input type="file" name="cv_file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+    <label>CV visibility<select name="visibility"><option value="public" {{ 'selected' if profile.visibility == 'public' else '' }}>Public — anyone can view your candidate profile and CV</option><option value="members" {{ 'selected' if profile.visibility == 'members' else '' }}>Registered members</option><option value="private" {{ 'selected' if profile.visibility == 'private' else '' }}>Private — only you</option></select></label>
+    <p class="opportunity-privacy-note">Private CV files are stored outside the public static directory and delivered only after a visibility check. Application copies are available only to you and the listing owner.</p>
+    <button class="opportunity-button" type="submit">Save professional profile</button>
+  </form>
+</main>
+{% endblock %}

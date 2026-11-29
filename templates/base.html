@@ -9,6 +9,7 @@
 
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=static_asset_version('style.css')) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='studio.css', v=static_asset_version('studio.css')) }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='opportunities.css', v=static_asset_version('opportunities.css')) }}">
 </head>
 
 <body class="{% if session.get('user_id') %}app-authenticated{% endif %}{% if current_appearance_mode() == 'dark' %} dark-mode{% endif %}" data-appearance-mode="{{ current_appearance_mode() }}" data-notifications-enabled="{{ 'true' if current_notifications_enabled() else 'false' }}">
@@ -21,6 +22,19 @@
             document.body.classList.toggle("dark-mode", savedMode === "dark");
             document.documentElement.classList.toggle("dark-mode", savedMode === "dark");
         } catch (_) { /* The server-rendered preference remains available when storage is disabled. */ }
+    })();
+    </script>
+    <script>
+    (() => {
+        const viewport = window.visualViewport;
+        if (!viewport) return;
+        const syncViewportHeight = () => {
+            document.documentElement.style.setProperty('--chatti-viewport-height', `${Math.round(viewport.height)}px`);
+        };
+        syncViewportHeight();
+        viewport.addEventListener('resize', syncViewportHeight, { passive: true });
+        viewport.addEventListener('scroll', syncViewportHeight, { passive: true });
+        window.addEventListener('orientationchange', syncViewportHeight, { passive: true });
     })();
     </script>
 
@@ -37,6 +51,7 @@
                 <a class="{{ 'active' if request.path == '/friends' or request.path.startswith('/chat/') else '' }}" href="/friends"><span>◉</span>Chats{% set unread_total = current_unread_count() %}<span class="nav-unread-badge" id="nav-unread-badge" aria-label="{{ unread_total }} unread messages"{% if unread_total == 0 %} hidden{% endif %}>{{ unread_total if unread_total < 10 else '9+' }}</span></a>
                 <a class="{{ 'active' if request.path == '/people' else '' }}" href="/people"><span>♧</span>People</a>
                 <a class="{{ 'active' if request.path == '/explore' else '' }}" href="/explore"><span>⌕</span>Explore</a>
+                <a class="nav-opportunities {{ 'active' if request.path.startswith('/opportunities') else '' }}" href="/opportunities"><span>↗</span>Opportunities</a>
                 <a class="{{ 'active' if request.path.startswith('/status') else '' }}" href="/status"><span>◌</span>Updates</a>
                 <a class="{{ 'active' if request.path.startswith('/profile') else '' }}" href="/profile"><span>○</span>Profile</a>
                 <a class="{{ 'active' if request.path.startswith('/settings') else '' }}" href="/settings"><span>⚙</span>Settings</a>

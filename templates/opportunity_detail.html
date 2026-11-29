@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="opportunities-page opportunity-narrow">
+  <a class="opportunity-back" href="{{ url_for('opportunities.index', type=item.kind) }}">← Back to {{ item.kind|title }} listings</a>
+  <article class="opportunity-detail-card">
+    <div class="opportunity-card-top"><span class="opportunity-kind">{{ {'job':'Job','project':'Project / portfolio','investment':'Investment opportunity','freelance':'Freelance / collaboration'}.get(item.kind, item.kind|title) }}</span><span class="opportunity-unverified">Community listing · not independently verified</span></div>
+    <h1>{{ item.title }}</h1>
+    <p class="opportunity-owner">{{ item.organization or author.full_name or author.username }}{% if item.location %} · {{ item.location }}{% endif %}</p>
+    <div class="opportunity-tags">{% if item.employment_type %}<span>{{ item.employment_type }}</span>{% endif %}{% if item.industry %}<span>{{ item.industry }}</span>{% endif %}{% if item.category %}<span>{{ item.category }}</span>{% endif %}{% if item.salary_range %}<span>{{ item.salary_range }}</span>{% endif %}{% if item.funding_amount %}<span>Seeking {{ item.funding_amount }}</span>{% endif %}</div>
+    <h2>About this opportunity</h2><p class="opportunity-long-text">{{ item.description }}</p>
+    {% if item.problem %}<h2>The problem</h2><p class="opportunity-long-text">{{ item.problem }}</p>{% endif %}
+    {% if item.solution %}<h2>Proposed solution</h2><p class="opportunity-long-text">{{ item.solution }}</p>{% endif %}
+    {% if item.skills %}<h2>Skills</h2><div class="opportunity-tags">{% for tag in item.skills.split(',') %}<span>{{ tag.strip() }}</span>{% endfor %}</div>{% endif %}
+    {% if item.technologies %}<h2>Technologies</h2><p>{{ item.technologies }}</p>{% endif %}
+    {% if item.industry %}<h2>Industry / sector</h2><p>{{ item.industry }}</p>{% endif %}
+    {% if item.development_stage %}<h2>Development stage</h2><p>{{ item.development_stage }}</p>{% endif %}
+    {% if item.founder_info %}<h2>Founder / team</h2><p class="opportunity-long-text">{{ item.founder_info }}</p>{% endif %}
+    {% if item.business_model %}<h2>Business model</h2><p class="opportunity-long-text">{{ item.business_model }}</p>{% endif %}
+    {% if item.use_of_funds %}<h2>Intended use of funds</h2><p class="opportunity-long-text">{{ item.use_of_funds }}</p>{% endif %}
+    {% if item.application_instructions %}<h2>Application instructions</h2><p class="opportunity-long-text">{{ item.application_instructions }}</p>{% endif %}
+    {% if item.deadline %}<p class="opportunity-deadline">Deadline: {{ item.deadline.strftime('%b %d, %Y') }}</p>{% endif %}
+    {% if item.github_url or item.live_url %}<div class="opportunity-links">{% if item.github_url %}<a href="{{ item.github_url }}" rel="noopener noreferrer">GitHub ↗</a>{% endif %}{% if item.live_url %}<a href="{{ item.live_url }}" rel="noopener noreferrer">Live project ↗</a>{% endif %}</div>{% endif %}
+    {% if media %}<section class="opportunity-gallery"><h2>Project images</h2><div>{% for image in media %}<img src="{{ url_for('opportunities.project_media', opportunity_id=item.id, media_id=image.id) }}" alt="Project image">{% endfor %}</div></section>{% endif %}
+    {% if item.kind == 'investment' and item.pitch_filename %}<section class="opportunity-pitch"><h2>Pitch deck</h2>{% if viewer == item.owner_id or is_interested %}<a href="{{ url_for('opportunities.pitch_deck', opportunity_id=item.id) }}">Download pitch deck (PDF)</a>{% else %}<p>Express interest to request access to the pitch deck. The founder decides whether to follow up.</p>{% endif %}</section>{% endif %}
+    <footer class="opportunity-detail-actions">
+      {% if viewer and viewer != item.owner_id %}<form method="post" action="{{ url_for('opportunities.save_listing', opportunity_id=item.id) }}"><input type="hidden" name="next" value="{{ url_for('opportunities.detail', opportunity_id=item.id) }}"><button class="opportunity-secondary">{{ 'Saved' if is_saved else '☆ Save' }}</button></form>{% endif %}
+      {% if item.kind == 'project' %}<button class="opportunity-secondary" type="button" data-share-project>↗ Share project</button>{% if viewer %}<form method="post" action="{{ url_for('opportunities.like_listing', opportunity_id=item.id) }}"><button class="opportunity-secondary">{{ '♥ Liked' if is_liked else '♡ Like' }}</button></form>{% endif %}{% endif %}
+      {% if item.kind == 'job' and viewer and viewer != item.owner_id %}{% if application %}<span class="opportunity-status-pill">Application: {{ application.status|replace('_',' ')|title }}</span>{% elif item.status == 'open' %}<form class="opportunity-apply" method="post" enctype="multipart/form-data" action="{{ url_for('opportunities.apply_for_job', opportunity_id=item.id) }}"><label>CV <small>Upload a new PDF/DOCX, or leave empty to use your saved CV.</small><input type="file" name="cv_file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label><label>Note to the employer<textarea name="cover_note" maxlength="3000" rows="3"></textarea></label><button class="opportunity-button">Apply with CV</button></form>{% endif %}{% endif %}
+      {% if item.kind == 'investment' and viewer and viewer != item.owner_id and not is_interested %}<form method="post" action="{{ url_for('opportunities.express_interest', opportunity_id=item.id) }}"><label>Note to founder <textarea name="note" maxlength="1000" rows="2" placeholder="Optional introduction"></textarea></label><button class="opportunity-button">Express interest</button></form>{% endif %}
+      {% if item.kind == 'investment' and is_interested %}<span class="opportunity-status-pill">Interest sent</span>{% endif %}
+      {% if viewer and viewer != item.owner_id %}<a class="opportunity-secondary" href="{{ url_for('profile', user_id=author.id) }}">View founder profile</a><a class="opportunity-secondary" href="{{ url_for('chat', fid=author.id) }}">Message on CHATTI</a>{% endif %}
+      {% if viewer == item.owner_id %}<a class="opportunity-secondary" href="{{ url_for('opportunities.dashboard') }}">Manage listing</a>{% endif %}
+    </footer>
+  </article>
+  {% if item.kind == 'project' %}<section class="opportunity-detail-card" id="comments"><h2>Project discussion</h2>{% if viewer %}<form method="post" action="{{ url_for('opportunities.comment_listing', opportunity_id=item.id) }}"><label class="sr-only" for="opportunity-comment">Add a comment</label><textarea id="opportunity-comment" name="content" maxlength="1500" rows="3" required placeholder="Share a thoughtful comment"></textarea><button class="opportunity-button">Comment</button></form>{% endif %}{% for comment in comments %}<article class="opportunity-comment"><strong>{{ comment_users[comment.user_id].username if comment_users[comment.user_id] else 'CHATTI member' }}</strong><p>{{ comment.content }}</p><small>{{ comment.created_at.strftime('%b %d, %Y') if comment.created_at else '' }}</small></article>{% else %}<p>No comments yet.</p>{% endfor %}</section>{% endif %}
+</main>
+{% endblock %}
+{% block scripts %}
+{% if item.kind == 'project' %}<script>
+document.querySelector('[data-share-project]')?.addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  try {
+    if (navigator.share) await navigator.share({ title: document.title, url: window.location.href });
+    else { await navigator.clipboard.writeText(window.location.href); button.textContent = 'Link copied'; }
+  } catch (error) {
+    if (error.name !== 'AbortError') button.textContent = 'Copy this page link to share';
+  }
+});
+</script>{% endif %}
+{% endblock %}

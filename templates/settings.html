@@ -13,8 +13,8 @@
                 <fieldset>
                     <legend>Appearance</legend>
                     <p class="settings-help">Choose the appearance used across CHATTI. Your choice is saved to your account.</p>
-                    <label class="retention-option"><input type="radio" name="appearance_mode" value="dark" {% if (user.appearance_mode or 'dark') == 'dark' %}checked{% endif %}><span><strong>Dark mode</strong><small>Deep violet background, purple surfaces, and light lavender text.</small></span></label>
-                    <label class="retention-option"><input type="radio" name="appearance_mode" value="light" {% if user.appearance_mode == 'light' %}checked{% endif %}><span><strong>Light mode</strong><small>White surfaces with Electric Violet accents.</small></span></label>
+                    <label class="retention-option"><input type="radio" name="appearance_mode" value="dark" {% if (user.appearance_mode or 'dark') == 'dark' %}checked{% endif %}><span><strong>Dark mode</strong><small>Navy backgrounds, blue accents, and soft blue text.</small></span></label>
+                    <label class="retention-option"><input type="radio" name="appearance_mode" value="light" {% if user.appearance_mode == 'light' %}checked{% endif %}><span><strong>Light mode</strong><small>White surfaces with clear blue accents.</small></span></label>
                 </fieldset>
                 <button type="button" class="settings-save-button" data-appearance-toggle aria-label="Toggle light or dark mode">Toggle appearance</button>
                 <button type="submit" class="settings-save-button">Save appearance</button>

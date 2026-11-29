@@ -3061,6 +3061,19 @@ body.dark-mode.app-authenticated { background: #23181C; color: #e6ebe4; }
 .emoji-category-tabs button { flex: 0 0 auto; border: 1px solid var(--ui-border); border-radius: 999px; padding: 5px 9px; background: var(--ui-surface); color: var(--ui-text); font: inherit; font-size: .72rem; }
 .chat-photo-button { display: inline-flex; align-items: center; justify-content: center; min-width: 54px; padding: 0 10px; border-radius: 10px; background: var(--ui-accent, #C93672); color: #fff; cursor: pointer; font-size: .85rem; }
 .chat-shared-photo { display: block; max-width: min(320px, 65vw); max-height: 360px; border-radius: 12px; object-fit: contain; }
+
+@media (max-width:760px) {
+  html, body { width:100%; min-width:0; overflow-x:clip; }
+  body :is(input,textarea,select,[contenteditable="true"]) { font-size:16px !important; }
+  body :is(img,video,canvas,svg) { max-width:100%; }
+  body :is(button,a,.mobile-more-toggle,.chat-theme-toggle) { touch-action:manipulation; }
+  body .navbar .nav-links > a > span:first-child { font-size:1.45rem; }
+  body .navbar .nav-links > a { min-height:48px; }
+  body.app-authenticated .chat-layout { min-height:0; }
+  body.app-authenticated .chat-layout .main-panel { min-width:0; min-height:0; padding:0; }
+  body.app-authenticated .chat-layout .chat-theme-container { min-width:0; min-height:0; }
+  body.app-authenticated .chat-layout #messageInput { font-size:16px !important; }
+}
 .chat-poll { display: grid; gap: 8px; min-width: 190px; }
 .chat-poll > button { display: flex; justify-content: space-between; width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid var(--ui-border); border-radius: 9px; background: var(--ui-surface-soft); color: var(--ui-text); text-align: left; cursor: pointer; }
 .chat-poll > small { color: var(--ui-muted); }
@@ -4288,8 +4301,8 @@ body.app-authenticated .chat-theme-container #sendBtn {
 }
 
 /* People search keeps email private and follows the Rose Pink / Midnight Plum palette. */
-.people-email-search { --people-search-accent: #C93672; --people-search-hover: #AD2F64; --people-search-focus: #F4A6C1; display: grid; gap: 7px; width: min(100%, 520px); margin: 0 0 14px; }
-.dark-mode .people-email-search { --people-search-accent: #E85D91; --people-search-hover: #D84C80; --people-search-focus: #F4A6C1; }
+.people-email-search { --people-search-accent: #2563EB; --people-search-hover: #1D4ED8; --people-search-focus: #93C5FD; display: grid; gap: 7px; width: min(100%, 520px); margin: 0 0 14px; }
+.dark-mode .people-email-search { --people-search-accent: #60A5FA; --people-search-hover: #93C5FD; --people-search-focus: #BFDBFE; }
 .people-email-search > label { color: var(--ui-text); font-size: .84rem; font-weight: 700; }
 .people-email-search-controls { display: flex; gap: 8px; }
 .people-email-search-controls input { flex: 1; min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid #F2CAD9; border-radius: 11px; background: var(--ui-field); color: var(--ui-text); font: inherit; }
@@ -4364,4 +4377,37 @@ body.app-authenticated .chat-theme-container #sendBtn {
   .status-camera-adjustments, .status-camera-text-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .status-camera-footer { align-items: stretch; flex-direction: column; }
   .status-camera-footer > div > button { flex: 1; }
+}
+
+/* Shared blue identity; declared last so legacy page rules use the same palette. */
+:root {
+  --ui-page:#F4F8FD; --ui-art-bg:#16345B; --ui-surface:#FFFFFF; --ui-surface-soft:#EDF4FC;
+  --ui-field:#FFFFFF; --ui-border:#D7E3F1; --ui-text:#1E2B3D; --ui-muted:#60738C;
+  --ui-blue:#2563EB; --ui-blue-hover:#1D4ED8; --ui-link:#1D4ED8; --ui-link-hover:#1E40AF;
+  --ui-nav-active:#1D4ED8; --ui-blue-soft:#DBEAFE; --ui-pink:#DBEAFE; --ui-pink-text:#1D4ED8;
+  --ui-mauve:#60738C; --ui-lavender:#DBEAFE; --chatti-midnight:#F4F8FD; --chatti-navy:#FFFFFF;
+  --chatti-nav:#FFFFFF; --chatti-brand:#2563EB; --chatti-royal:#1D4ED8; --chatti-pink:#93C5FD;
+  --chatti-soft-pink:#60738C; --chatti-white:#1E2B3D; --chatti-muted:#60738C; --chatti-border:#D7E3F1;
+  --chatti-sky:#DBEAFE; --chatti-sage:#60738C; --chatti-sage-dark:#1D4ED8; --chatti-beige:#EDF4FC;
+  --chatti-terracotta:#2563EB; --chatti-ink:#1E2B3D; --ui-shadow:0 10px 28px rgba(22,52,91,.08);
+}
+:root.dark-mode {
+  --ui-page:#0C1728; --ui-art-bg:#102440; --ui-surface:#14243A; --ui-surface-soft:#1B2E49;
+  --ui-field:#172A43; --ui-border:#304663; --ui-text:#EFF6FF; --ui-muted:#B0C1D6;
+  --ui-blue:#60A5FA; --ui-blue-hover:#93C5FD; --ui-link:#93C5FD; --ui-link-hover:#BFDBFE;
+  --ui-nav-active:#BFDBFE; --ui-blue-soft:#203B5D; --ui-pink:#203B5D; --ui-pink-text:#BFDBFE;
+  --ui-mauve:#B0C1D6; --ui-lavender:#1B2E49; --chatti-midnight:#0C1728; --chatti-navy:#14243A;
+  --chatti-nav:#14243A; --chatti-brand:#60A5FA; --chatti-royal:#93C5FD; --chatti-pink:#93C5FD;
+  --chatti-soft-pink:#B0C1D6; --chatti-white:#EFF6FF; --chatti-muted:#B0C1D6; --chatti-border:#304663;
+  --chatti-sky:#1B2E49; --chatti-sage:#B0C1D6; --chatti-sage-dark:#93C5FD; --chatti-beige:#1B2E49;
+  --chatti-terracotta:#60A5FA; --chatti-ink:#EFF6FF; --ui-shadow:0 12px 30px rgba(0,0,0,.28);
+}
+.settings-logout-button { border-color:var(--ui-border) !important; color:var(--ui-link) !important; }
+.settings-logout-button:hover { background:var(--ui-blue-soft) !important; }
+.explore-card-icon { font-size:1.7rem; }
+@media(max-width:760px) {
+  body :is(.profile-edit-button,.picture-picker-button,.profile-cancel-button,.settings-save-button,
+    .settings-block-form button,.settings-logout-button,.chat-settings-heading button,
+    .message-menu-toggle,.status-camera-actions button,.status-camera-footer button) { min-height:44px; }
+  body :is(.profile-edit-button,.chat-settings-heading button,.message-menu-toggle) { min-width:44px; }
 }

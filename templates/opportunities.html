@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<main class="opportunities-page">
+    <header class="opportunities-hero">
+        <div><span class="opportunity-eyebrow">CHATTI PROFESSIONAL COMMUNITY</span><h1>Opportunities</h1>
+            <p>Discover work, talent, projects, collaborators, and ideas seeking support.</p></div>
+        {% if session.get('user_id') %}<div class="opportunity-hero-actions"><a class="opportunity-button" href="{{ url_for('opportunities.create') }}">＋ Post an opportunity</a><a class="opportunity-secondary" href="{{ url_for('opportunities.dashboard') }}">My dashboard</a></div>{% endif %}
+    </header>
+    <nav class="opportunity-tabs" aria-label="Opportunity categories">
+        {% for key, label in [('all','All'),('job','Jobs'),('candidates','CVs & Talent'),('project','Projects & Portfolios'),('investment','Investment'),('freelance','Freelance & Collaboration')] %}
+        <a href="{{ url_for('opportunities.index', type=key) }}" class="{{ 'active' if section == key else '' }}">{{ label }}</a>
+        {% endfor %}
+    </nav>
+    <form class="opportunity-search" method="get" action="{{ url_for('opportunities.index') }}">
+        <input type="hidden" name="type" value="{{ section }}">
+        <label><span>Search</span><input name="q" value="{{ query_text }}" placeholder="Role, project, skill, company…"></label>
+        <label><span>Skill</span><input name="skill" value="{{ skill }}" placeholder="e.g. Python"></label>
+        {% if section != 'candidates' %}<label><span>Location</span><input name="location" value="{{ location }}" placeholder="City or remote"></label><label><span>Industry / category</span><input name="category" value="{{ category }}" placeholder="Technology, design…"></label>{% endif %}
+        <button type="submit">Search</button>
+    </form>
+    <div class="opportunity-results-heading"><h2>{{ {'all':'Explore opportunities','job':'Jobs','candidates':'CVs & talent','project':'Projects & portfolios','investment':'Investment opportunities','freelance':'Freelance & collaboration'}.get(section, 'Explore opportunities') }}</h2><span>{{ total }} result{{ '' if total == 1 else 's' }}</span></div>
+    {% if candidates %}
+    <section class="opportunity-grid">
+        {% for profile in candidates %}{% set person = listing_user(profile) %}
+        <article class="opportunity-card candidate-card">
+            <div class="candidate-heading"><span class="opportunity-avatar">{{ (person.username[:1] or '?')|upper }}</span><div><h3>{{ person.full_name or person.username }}</h3><p>{{ profile.title or 'CHATTI member' }}</p></div></div>
+            {% if profile.skills %}<p class="opportunity-tags">{% for tag in profile.skills.split(',')[:5] %}<span>{{ tag.strip() }}</span>{% endfor %}</p>{% endif %}
+            {% if profile.opportunity_interest %}<p class="opportunity-summary">{{ profile.opportunity_interest }}</p>{% endif %}
+            <div class="opportunity-card-actions"><a href="{{ url_for('profile', user_id=person.id) }}">View profile</a>{% if profile.cv_filename %}<a href="{{ url_for('opportunities.professional_cv', user_id=person.id) }}">Download CV</a>{% endif %}</div>
+        </article>
+        {% endfor %}
+    </section>
+    {% elif items %}
+    <section class="opportunity-grid">
+        {% for item in items %}{% set owner = listing_user(item) %}
+        <article class="opportunity-card">
+            <div class="opportunity-card-top"><span class="opportunity-kind">{{ {'job':'Job','project':'Project','investment':'Investment listing','freelance':'Freelance / collaboration'}.get(item.kind, item.kind|title) }}</span>{% if not item.is_verified %}<span class="opportunity-unverified">Community listing · unverified</span>{% endif %}</div>
+            <h3><a href="{{ url_for('opportunities.detail', opportunity_id=item.id) }}">{{ item.title }}</a></h3>
+            <p class="opportunity-owner">{{ item.organization or owner.full_name or owner.username }}{% if item.location %} · {{ item.location }}{% endif %}</p>
+            <p class="opportunity-summary">{{ item.description|truncate(210) }}</p>
+            <div class="opportunity-tags">{% if item.employment_type %}<span>{{ item.employment_type }}</span>{% endif %}{% if item.industry %}<span>{{ item.industry }}</span>{% endif %}{% if item.category %}<span>{{ item.category }}</span>{% endif %}{% if item.funding_amount %}<span>Seeking {{ item.funding_amount }}</span>{% endif %}</div>
+            <div class="opportunity-card-actions"><a href="{{ url_for('opportunities.detail', opportunity_id=item.id) }}">View details →</a>{% if session.get('user_id') %}<form method="post" action="{{ url_for('opportunities.save_listing', opportunity_id=item.id) }}"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="opportunity-icon-button" aria-label="{{ 'Unsave' if item.id in saved_ids else 'Save' }} {{ item.title }}">{{ '★' if item.id in saved_ids else '☆' }}</button></form>{% endif %}</div>
+        </article>
+        {% endfor %}
+    </section>
+    {% else %}<section class="opportunity-empty"><span>↗</span><h2>No matching listings yet</h2><p>Try a different search or publish the first opportunity in this category.</p>{% if session.get('user_id') %}<a class="opportunity-button" href="{{ url_for('opportunities.create') }}">Create a listing</a>{% endif %}</section>{% endif %}
+    {% if total > per_page %}<nav class="opportunity-pagination" aria-label="Pages">{% if page > 1 %}<a href="{{ url_for('opportunities.index', type=section, q=query_text, skill=skill, location=location, category=category, page=page-1) }}">← Previous</a>{% endif %}<span>Page {{ page }} of {{ ((total - 1) // per_page) + 1 }}</span>{% if page * per_page < total %}<a href="{{ url_for('opportunities.index', type=section, q=query_text, skill=skill, location=location, category=category, page=page+1) }}">Next →</a>{% endif %}</nav>{% endif %}
+</main>
+{% endblock %}

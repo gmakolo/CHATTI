@@ -468,6 +468,121 @@ class FeedReaction(db.Model):
     __table_args__ = (db.UniqueConstraint("post_id", "user_id", name="uq_feed_reaction_post_user"),)
 
 
+class ProfessionalProfile(db.Model):
+    """Career details and private CV metadata kept separate from social profile fields."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, unique=True)
+    title = db.Column(db.String(140), nullable=True)
+    skills = db.Column(db.String(2000), nullable=True)
+    education = db.Column(db.Text, nullable=True)
+    experience = db.Column(db.Text, nullable=True)
+    portfolio_url = db.Column(db.String(500), nullable=True)
+    github_url = db.Column(db.String(500), nullable=True)
+    opportunity_interest = db.Column(db.String(500), nullable=True)
+    cv_filename = db.Column(db.String(80), nullable=True)
+    cv_original_name = db.Column(db.String(255), nullable=True)
+    cv_kind = db.Column(db.String(10), nullable=True)
+    visibility = db.Column(db.String(20), nullable=False, default="members")
+    updated_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+
+
+class Opportunity(db.Model):
+    """A common searchable record for jobs, projects, investment and freelance listings."""
+    id = db.Column(db.Integer, primary_key=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    kind = db.Column(db.String(20), nullable=False, index=True)
+    title = db.Column(db.String(180), nullable=False)
+    organization = db.Column(db.String(180), nullable=True)
+    description = db.Column(db.Text, nullable=False)
+    problem = db.Column(db.Text, nullable=True)
+    solution = db.Column(db.Text, nullable=True)
+    skills = db.Column(db.String(2000), nullable=True)
+    technologies = db.Column(db.String(1000), nullable=True)
+    employment_type = db.Column(db.String(30), nullable=True)
+    location = db.Column(db.String(160), nullable=True)
+    salary_range = db.Column(db.String(120), nullable=True)
+    deadline = db.Column(db.Date, nullable=True)
+    application_instructions = db.Column(db.String(1000), nullable=True)
+    category = db.Column(db.String(100), nullable=True)
+    github_url = db.Column(db.String(500), nullable=True)
+    live_url = db.Column(db.String(500), nullable=True)
+    collaboration_type = db.Column(db.String(100), nullable=True)
+    industry = db.Column(db.String(100), nullable=True)
+    development_stage = db.Column(db.String(60), nullable=True)
+    founder_info = db.Column(db.String(1000), nullable=True)
+    funding_amount = db.Column(db.String(120), nullable=True)
+    use_of_funds = db.Column(db.Text, nullable=True)
+    business_model = db.Column(db.Text, nullable=True)
+    pitch_filename = db.Column(db.String(80), nullable=True)
+    pitch_original_name = db.Column(db.String(255), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="open")
+    is_verified = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=True, default=utcnow, index=True)
+    updated_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+
+
+class OpportunityApplication(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey("opportunity.id"), nullable=False, index=True)
+    applicant_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    cv_filename = db.Column(db.String(80), nullable=False)
+    cv_original_name = db.Column(db.String(255), nullable=True)
+    cover_note = db.Column(db.String(3000), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="submitted")
+    created_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+    updated_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+    __table_args__ = (db.UniqueConstraint("opportunity_id", "applicant_id", name="uq_opportunity_application_person"),)
+
+
+class OpportunityMedia(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey("opportunity.id"), nullable=False, index=True)
+    filename = db.Column(db.String(80), nullable=False)
+    media_type = db.Column(db.String(10), nullable=False, default="image")
+    position = db.Column(db.Integer, nullable=False, default=0)
+
+
+class OpportunityInterest(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey("opportunity.id"), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    note = db.Column(db.String(1000), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+    __table_args__ = (db.UniqueConstraint("opportunity_id", "user_id", name="uq_opportunity_interest_person"),)
+
+
+class SavedOpportunity(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey("opportunity.id"), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+    __table_args__ = (db.UniqueConstraint("opportunity_id", "user_id", name="uq_saved_opportunity_person"),)
+
+
+class OpportunityLike(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey("opportunity.id"), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+    __table_args__ = (db.UniqueConstraint("opportunity_id", "user_id", name="uq_opportunity_like_person"),)
+
+
+class OpportunityComment(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    opportunity_id = db.Column(db.Integer, db.ForeignKey("opportunity.id"), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    content = db.Column(db.String(1500), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=True, default=utcnow)
+
+
+class AIUsage(db.Model):
+    """Quota accounting without storing any prompt or conversation content."""
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    action = db.Column(db.String(20), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+
+
 # ======================
 # HELPERS
 # ======================
@@ -4083,6 +4198,39 @@ def migrate_legacy_status_media():
 # Run this at import time, not just under __main__: gunicorn and `flask run`
 # only import the module, and without this they would serve an app whose
 # tables (or columns) do not exist yet.
+from opportunity_routes import configure_opportunities
+from ai_service import configure_chat_ai
+
+
+def can_use_chat_ai(user_id, peer_id):
+    if not peer_id or peer_id == user_id or db.session.get(User, peer_id) is None or is_blocked(user_id, peer_id):
+        return False
+    has_conversation = Message.query.filter(
+        ((Message.sender_id == user_id) & (Message.receiver_id == peer_id)) |
+        ((Message.sender_id == peer_id) & (Message.receiver_id == user_id))
+    ).first() is not None
+    return can_message(user_id, peer_id) or can_message(peer_id, user_id) or has_conversation
+
+if "opportunities" not in app.blueprints:
+    app.register_blueprint(configure_opportunities(
+        db,
+        user=User,
+        professional_profile=ProfessionalProfile,
+        opportunity=Opportunity,
+        application=OpportunityApplication,
+        media=OpportunityMedia,
+        interest=OpportunityInterest,
+        saved=SavedOpportunity,
+        like=OpportunityLike,
+        comment=OpportunityComment,
+        now_function=utcnow,
+    ))
+if "chat_ai" not in app.blueprints:
+    app.register_blueprint(configure_chat_ai(
+        db, user_model=User, usage_model=AIUsage,
+        conversation_access=can_use_chat_ai, now_function=utcnow,
+    ))
+
 with app.app_context():
     _added = ensure_schema()
     if _added:

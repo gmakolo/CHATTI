@@ -136,6 +136,7 @@
                             {% if m.sender_id == current_user_id and m.message_type == 'text' %}<button type="button" data-message-action="edit">Edit</button>{% endif %}
                             <button type="button" data-message-action="copy">Copy</button>
                             <button type="button" data-message-action="forward">Forward</button>
+                            {% if m.message_type == 'text' or m.message_type is none %}<button type="button" data-message-action="ai-translate">Translate with CHATTI AI</button><button type="button" data-message-action="ai-explain">Explain wording with CHATTI AI</button>{% if m.sender_id != current_user_id %}<button type="button" data-message-action="ai-reply">Suggest replies with CHATTI AI</button>{% endif %}{% endif %}
                             <button type="button" data-message-action="delete">Delete</button>
                         </div>
                     </div>
@@ -166,10 +167,23 @@
             </div>
             {% endif %}
 
+            <section class="chat-ai-panel" id="chat-ai-panel" hidden aria-label="CHATTI AI writing assistant">
+                <header><div><strong>✦ CHATTI AI</strong><span>Only the text below is sent when you choose Generate. Chat history is never included.</span></div><button type="button" id="chat-ai-close" aria-label="Close CHATTI AI">×</button></header>
+                <div class="chat-ai-controls"><label>What would you like help with?<select id="chat-ai-action"><option value="improve">Improve my message</option><option value="grammar">Correct grammar</option><option value="professional">Make it professional</option><option value="friendly">Make it friendly</option><option value="shorter">Make it shorter</option><option value="expand">Expand my message</option><option value="tone">Change the tone</option><option value="translate">Translate my message</option><option value="write">Write a message from an idea</option><option value="reply">Suggest replies to this message</option><option value="explain">Explain this message</option></select></label>
+                    <label id="chat-ai-language-wrap" hidden>Translate into<input id="chat-ai-language" maxlength="60" placeholder="e.g. French"></label>
+                    <label id="chat-ai-tone-wrap" hidden>Requested tone<input id="chat-ai-tone" maxlength="80" placeholder="e.g. reassuring, direct, upbeat"></label>
+                </div>
+                <label class="chat-ai-source-label" for="chat-ai-source">Message or idea to share with AI<textarea id="chat-ai-source" maxlength="2000" rows="3" placeholder="Type an idea or paste one message. Nothing is sent until you choose Generate."></textarea></label>
+                <p class="chat-ai-disclosure">Your text will be processed by OpenAI when you generate a suggestion. It stays out of CHATTI’s AI usage log.</p>
+                <div class="chat-ai-actions"><button type="button" class="chat-ai-generate" id="chat-ai-generate">Generate suggestion</button><span id="chat-ai-status" role="status" aria-live="polite"></span></div>
+                <div id="chat-ai-preview-wrap" hidden><label for="chat-ai-preview">Preview — edit before using</label><textarea id="chat-ai-preview" maxlength="5000" rows="4"></textarea><div id="chat-ai-reply-options" class="chat-ai-reply-options" hidden></div><div class="chat-ai-actions"><button type="button" id="chat-ai-use">Use in composer</button><button type="button" class="chat-ai-reject" id="chat-ai-reject">Reject</button></div></div>
+            </section>
+
             <form class="chat-form" id="chat-form">
                 <div class="chat-emoji-tools">
                     <button type="button" id="emojiBtn" title="Emoji" aria-label="Choose an emoji" aria-expanded="false" {% if pending_message_remaining == 0 %}disabled{% endif %}>&#128516;</button>
                     <button type="button" id="stickerBtn" title="Stickers" aria-label="Choose a sticker" aria-expanded="false" {% if pending_message_remaining == 0 %}disabled{% endif %}>✿</button>
+                    <button type="button" id="chat-ai-toggle" class="chat-ai-toggle" aria-controls="chat-ai-panel" aria-expanded="false" {% if pending_message_remaining == 0 %}disabled{% endif %}>✦ AI</button>
                 </div>
                 <label class="chat-photo-button" for="chat-photo-file" title="Send a photo">Photo</label>
                 <input type="file" id="chat-photo-file" accept="image/png,image/jpeg,image/gif,image/webp" hidden {% if pending_message_remaining == 0 %}disabled{% endif %}>
@@ -270,6 +284,87 @@ function showActionFeedback(message) {
     clearTimeout(feedbackTimeout);
     feedbackTimeout = setTimeout(() => { actionFeedback.textContent = ""; }, 2500);
 }
+
+const chatAiPanel = document.getElementById("chat-ai-panel");
+const chatAiToggle = document.getElementById("chat-ai-toggle");
+const chatAiAction = document.getElementById("chat-ai-action");
+const chatAiSource = document.getElementById("chat-ai-source");
+const chatAiPreview = document.getElementById("chat-ai-preview");
+const chatAiPreviewWrap = document.getElementById("chat-ai-preview-wrap");
+const chatAiStatus = document.getElementById("chat-ai-status");
+const chatAiReplyOptions = document.getElementById("chat-ai-reply-options");
+function openChatAi(action = "improve", selectedText = null) {
+    chatAiPanel.hidden = false;
+    chatAiToggle.setAttribute("aria-expanded", "true");
+    chatAiAction.value = action;
+    chatAiSource.value = selectedText === null ? input.value : selectedText.slice(0, 2000);
+    chatAiPreviewWrap.hidden = true;
+    chatAiReplyOptions.hidden = true;
+    chatAiStatus.textContent = "";
+    updateChatAiFields();
+    chatAiSource.focus();
+}
+function updateChatAiFields() {
+    document.getElementById("chat-ai-language-wrap").hidden = chatAiAction.value !== "translate";
+    document.getElementById("chat-ai-tone-wrap").hidden = chatAiAction.value !== "tone";
+}
+chatAiAction.addEventListener("change", updateChatAiFields);
+chatAiToggle.addEventListener("click", () => chatAiPanel.hidden ? openChatAi() : (chatAiPanel.hidden = true, chatAiToggle.setAttribute("aria-expanded", "false")));
+document.getElementById("chat-ai-close").addEventListener("click", () => {
+    chatAiPanel.hidden = true; chatAiToggle.setAttribute("aria-expanded", "false");
+});
+document.getElementById("chat-ai-reject").addEventListener("click", () => {
+    chatAiPreviewWrap.hidden = true; chatAiReplyOptions.hidden = true; chatAiStatus.textContent = "Suggestion rejected";
+});
+document.getElementById("chat-ai-use").addEventListener("click", () => {
+    input.value = chatAiPreview.value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+    showActionFeedback("Suggestion added to your draft. Review it before sending.");
+});
+document.getElementById("chat-ai-generate").addEventListener("click", async () => {
+    const action = chatAiAction.value;
+    const text = chatAiSource.value.trim();
+    if (!text) { chatAiStatus.textContent = "Enter one message or idea first."; chatAiSource.focus(); return; }
+    const generateButton = document.getElementById("chat-ai-generate");
+    generateButton.disabled = true; chatAiStatus.textContent = "CHATTI AI is preparing a suggestion…";
+    chatAiPreviewWrap.hidden = true;
+    try {
+        const response = await fetch("/ai/message-assist", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, text, friend_id: friendId,
+                language: document.getElementById("chat-ai-language").value,
+                tone: document.getElementById("chat-ai-tone").value })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.error || "CHATTI AI could not create a suggestion.");
+        chatAiPreview.value = result.suggestion;
+        chatAiPreviewWrap.hidden = false;
+        chatAiReplyOptions.replaceChildren();
+        if (action === "reply") {
+            const options = result.suggestion.split("\n").map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim()).filter(Boolean).slice(0, 3);
+            options.forEach((suggestion, index) => {
+                const button = document.createElement("button"); button.type = "button";
+                button.textContent = "Use reply " + (index + 1);
+                button.addEventListener("click", () => {
+                    input.value = suggestion; input.dispatchEvent(new Event("input", { bubbles: true })); input.focus();
+                    showActionFeedback("Reply added to your draft. Review it before sending.");
+                });
+                chatAiReplyOptions.appendChild(button);
+            });
+            chatAiReplyOptions.hidden = options.length === 0;
+            document.getElementById("chat-ai-use").hidden = true;
+        } else {
+            chatAiReplyOptions.hidden = true;
+            document.getElementById("chat-ai-use").hidden = false;
+        }
+        chatAiStatus.textContent = "Suggestion ready. It has not been sent.";
+    } catch (error) {
+        chatAiStatus.textContent = error.message;
+    } finally {
+        generateButton.disabled = false;
+    }
+});
 
 function updatePendingMessageState(data) {
     if (!pendingMessageNotice || Number(data.friend_id) !== friendId) return;
@@ -596,6 +691,15 @@ function addBubble(content, mine, messageId, status = "sent", messageType = "tex
         button.textContent = label;
         menu.appendChild(button);
     });
+    if (messageType === "text") {
+        [["ai-translate", "Translate with CHATTI AI"], ["ai-explain", "Explain wording with CHATTI AI"]]
+            .concat(mine ? [] : [["ai-reply", "Suggest replies with CHATTI AI"]])
+            .forEach(([action, label]) => {
+                const button = document.createElement("button");
+                button.type = "button"; button.dataset.messageAction = action; button.textContent = label;
+                menu.appendChild(button);
+            });
+    }
     actions.appendChild(menu);
     div.appendChild(actions);
     if (messageType === "poll" && poll) div.appendChild(renderPollCard(poll));
@@ -727,7 +831,10 @@ chatBox.addEventListener("click", (event) => {
     bubble.querySelector(".message-action-menu").hidden = true;
     bubble.querySelector(".message-menu-toggle").setAttribute("aria-expanded", "false");
 
-    if (action === "edit") {
+    if (action === "ai-translate" || action === "ai-explain" || action === "ai-reply") {
+        const aiAction = { "ai-translate": "translate", "ai-explain": "explain", "ai-reply": "reply" }[action];
+        openChatAi(aiAction, content);
+    } else if (action === "edit") {
         const updated = window.prompt("Edit your message", content);
         if (updated === null || !updated.trim()) return;
         socket.emit("edit_message", { friend_id: friendId, message_id: messageId, content: updated.trim() });
